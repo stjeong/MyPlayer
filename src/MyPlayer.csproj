@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net9.0-windows</TargetFramework>
+        <Nullable>enable</Nullable>
+        <UseWindowsForms>true</UseWindowsForms>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <RootNamespace>MyPlayer</RootNamespace>
+        <AssemblyName>MyPlayer</AssemblyName>
+        <Version>1.0.36</Version>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <PlatformTarget>x64</PlatformTarget>
+        <!-- exe 아이콘(탐색기, 연결 프로그램 목록). 생성 스크립트: ..\tools\make_icon.py -->
+        <ApplicationIcon>Resources\MyPlayer.ico</ApplicationIcon>
+
+        <!-- 전역 지침: C# 데스크톱 앱은 항상 PerMonitorV2 -->
+        <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="FFmpeg.AutoGen" Version="7.1.1" />
+        <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
+        <PackageReference Include="Vortice.Direct2D1" Version="3.8.3" />
+        <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    </ItemGroup>
+
+    <!-- 창 아이콘(여러 크기)을 코드에서 읽도록 포함 -->
+    <ItemGroup>
+        <EmbeddedResource Include="Resources\MyPlayer.ico" LogicalName="MyPlayer.ico" />
+    </ItemGroup>
+
+    <!-- FFmpeg 7.1 공유 라이브러리(x64)를 출력 폴더의 ffmpeg\bin 으로 복사 -->
+    <ItemGroup>
+        <None Include="..\lib\avcodec-61.zip" Link="ffmpeg\bin\avcodec-61.zip">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+        <None Include="..\lib\avformat-61.dll" Link="ffmpeg\bin\avformat-61.dll">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+        <None Include="..\lib\avutil-59.dll" Link="ffmpeg\bin\avutil-59.dll">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+        <None Include="..\lib\swresample-5.dll" Link="ffmpeg\bin\swresample-5.dll">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+        <None Include="..\lib\swscale-8.dll" Link="ffmpeg\bin\swscale-8.dll">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+    </ItemGroup>
+
+</Project>

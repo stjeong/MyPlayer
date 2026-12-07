@@ -1,0 +1,38 @@
+﻿namespace MyPlayer;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        string? file = args.Length > 0 ? args[0] : null;
+
+        // 단일 인스턴스: 이미 실행 중이면 그 창을 앞으로 가져오고(파일이 있으면 그 창에서 열고) 종료한다.
+        if (!SingleInstance.TryBecomePrimary())
+        {
+            if (SingleInstance.SendToPrimary(file)) return;
+            // 기존 인스턴스가 응답하지 않으면(멈춤 등) 이번 실행을 그대로 이어 간다.
+        }
+
+        // 탐색기 "연결 프로그램" 목록에 이 실행 파일이 등록돼 있지 않으면 등록한다(실패해도 실행은 계속).
+        ShellRegistration.EnsureRegistered();
+
+        // csproj의 ApplicationHighDpiMode(PerMonitorV2) 설정이 여기서 적용된다.
+        ApplicationConfiguration.Initialize();
+
+        try
+        {
+            FFmpegLoader.Initialize();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("FFmpeg 라이브러리를 불러오지 못했습니다.\n\n" + ex.Message,
+                "MyPlayer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+
+        var context = new PlayerContext(file);
+        SingleInstance.StartServer(path => context.HandleExternalRequest(path));
+        Application.Run(context);
+    }
+}

@@ -1,0 +1,14 @@
+# Build output
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# Python
+__pycache__/
+requirements.txt
+
+# Local Claude conversation logs
+.claude.conv.*
+.claude/

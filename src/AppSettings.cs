@@ -1,0 +1,62 @@
+﻿using System.Text.Json;
+
+namespace MyPlayer;
+
+/// <summary>%APPDATA%\MyPlayer\settings.json 에 저장되는 사용자 설정.</summary>
+internal sealed class AppSettings
+{
+    /// <summary>동영상 재생 시 하드웨어 가속 디코더 사용 여부(기본값: 사용).</summary>
+    public bool HardwareAcceleration { get; set; } = true;
+
+    public bool DarkTheme { get; set; }
+
+    /// <summary>볼륨 0~100(기본값 100).</summary>
+    public int Volume { get; set; } = 100;
+
+    public bool Muted { get; set; }
+
+    /// <summary>재생 목록: 다음 곡을 무작위로 고름.</summary>
+    public bool Shuffle { get; set; }
+
+    /// <summary>재생 목록: 끝까지 재생하면 처음부터 다시(셔플이면 새 순서로).</summary>
+    public bool Repeat { get; set; }
+
+    /// <summary>최근 이미지 목록: Del 키로 항목을 지울 때 실제 파일도 지움(휴지통으로).</summary>
+    public bool DeleteImageFiles { get; set; }
+
+    /// <summary>마지막으로 닫은 창이 보고 있던 레이아웃. 다음 실행 때 이 레이아웃으로 시작한다.</summary>
+    public ViewLayout LastLayout { get; set; } = ViewLayout.Video;
+
+    private static readonly string FilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MyPlayer", "settings.json");
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+        }
+        catch
+        {
+            // 손상된 설정 파일은 무시하고 기본값 사용
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOptions));
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("설정을 저장하지 못했습니다.\n\n" + ex.Message, "MyPlayer",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+}
