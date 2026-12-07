@@ -20,6 +20,15 @@ internal static class Program
         // csproj의 ApplicationHighDpiMode(PerMonitorV2) 설정이 여기서 적용된다.
         ApplicationConfiguration.Initialize();
 
+        // 첫 실행 등으로 FFmpeg DLL이 없으면(릴리스 빌드는 포함하지 않음) GitHub 저장소에서 내려받는다.
+        if (FFmpegLoader.FindLibraryDir() == null)
+        {
+            using var download = new FFmpegDownloadForm(FFmpegDownloader.ChooseTargetDir(), PlayerContext.Settings.DarkTheme);
+            if (download.ShowDialog() == DialogResult.Abort)
+                MessageBox.Show("FFmpeg 라이브러리를 내려받지 못했습니다.\n\n" + download.ErrorMessage,
+                    "MyPlayer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
         try
         {
             FFmpegLoader.Initialize();

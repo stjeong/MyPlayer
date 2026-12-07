@@ -9,19 +9,26 @@ internal static unsafe class FFmpegLoader
     {
         // DLL을 찾는 순서: 실행 파일 옆 ffmpeg\bin → %LOCALAPPDATA%\MyPlayer\ffmpeg\bin → 실행 파일 폴더.
         // 두 번째는 설치 폴더에 쓸 수 없는 MSIX 설치본에서 쓰는 위치다(릴리스 빌드는 FFmpeg를 포함하지 않음).
-        string exeDir = AppContext.BaseDirectory;
-        string? root = null;
-        foreach (string candidate in new[] { Path.Combine(exeDir, "ffmpeg", "bin"), UserLibraryDir })
-        {
-            if (!Directory.Exists(candidate)) continue;
-            ExtractZippedLibraries(candidate);
-            if (Directory.GetFiles(candidate, "avcodec-*.dll").Length > 0) { root = candidate; break; }
-        }
-        ffmpeg.RootPath = root ?? exeDir;
+        ffmpeg.RootPath = FindLibraryDir() ?? AppContext.BaseDirectory;
 
         // 실제로 DLL을 불러와 본다(실패 시 예외).
         _ = ffmpeg.av_version_info();
         ffmpeg.av_log_set_level(ffmpeg.AV_LOG_QUIET);
+    }
+
+    /// <summary>
+    /// FFmpeg DLL이 있는 폴더(실행 파일 옆 ffmpeg\bin, 그다음 %LOCALAPPDATA%\MyPlayer\ffmpeg\bin). 없으면 null.
+    /// 폴더 안의 avcodec-61.zip은 이때 풀린다.
+    /// </summary>
+    public static string? FindLibraryDir()
+    {
+        foreach (string candidate in new[] { Path.Combine(AppContext.BaseDirectory, "ffmpeg", "bin"), UserLibraryDir })
+        {
+            if (!Directory.Exists(candidate)) continue;
+            ExtractZippedLibraries(candidate);
+            if (Directory.GetFiles(candidate, "avcodec-*.dll").Length > 0) return candidate;
+        }
+        return null;
     }
 
     /// <summary>사용자가 FFmpeg DLL을 직접 넣을 수 있는 위치(%LOCALAPPDATA%\MyPlayer\ffmpeg\bin).</summary>

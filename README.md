@@ -126,11 +126,16 @@ FFmpeg DLL은 다음 순서로 찾습니다.
 2. `%LOCALAPPDATA%\MyPlayer\ffmpeg\bin\` (설치 폴더에 쓸 수 없는 MSIX 설치본용)
 3. 실행 파일 폴더
 
+**FFmpeg 자동 다운로드**: 1, 2번 위치 어디에도 DLL이 없으면 첫 실행 때 GitHub 저장소의 `lib` 폴더에서 자동으로 내려받습니다(약 60MB). 진행 창이 뜨고 중간에 취소할 수 있습니다.
+
+- 저장 위치: 실행 파일 옆 `ffmpeg\bin\`. 그 폴더에 쓸 수 없으면(Program Files, MSIX) `%LOCALAPPDATA%\MyPlayer\ffmpeg\bin\`
+- 받는 파일은 고정된 커밋의 주소에서 받고 SHA-256으로 확인합니다. `lib`의 파일을 바꾸면 `src\FFmpegDownloader.cs`의 커밋과 해시도 함께 바꿔야 합니다.
+
 ## 릴리스 (GitHub Actions)
 
 `.github/workflows/release.yml`이 Windows 러너에서 릴리스용 **zip**과 **msix**를 만듭니다.
 
-- 릴리스 빌드에는 FFmpeg DLL(`ffmpeg` 폴더)이 들어가지 않습니다(`-p:IncludeFFmpeg=false`). 위의 FFmpeg DLL 위치 중 하나에 직접 넣어야 합니다.
+- 릴리스 빌드에는 FFmpeg DLL(`ffmpeg` 폴더)이 들어가지 않습니다(`-p:IncludeFFmpeg=false`). 첫 실행 때 자동으로 내려받습니다.
 - .NET 런타임을 포함한 self-contained(win-x64) 빌드입니다.
 
 | 실행 방법 | 결과 |
