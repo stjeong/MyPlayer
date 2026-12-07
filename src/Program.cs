@@ -26,7 +26,10 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            MessageBox.Show("FFmpeg 라이브러리를 불러오지 못했습니다.\n\n" + ex.Message,
+            MessageBox.Show("FFmpeg 라이브러리를 불러오지 못했습니다.\n\n" + ex.Message +
+                "\n\nFFmpeg 7.1 공유 라이브러리(x64) DLL을 다음 폴더 중 하나에 넣어 주세요.\n" +
+                "  " + Path.Combine(AppContext.BaseDirectory, "ffmpeg", "bin") + "\n" +
+                "  " + FFmpegLoader.UserLibraryDir,
                 "MyPlayer", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }

@@ -1,0 +1,59 @@
+# 릴리스 빌드: msix와 zip을 만든다(ffmpeg 폴더 제외).
+#  - v* 태그를 푸시하면 빌드 후 GitHub Release를 만들고 파일을 올린다.  예) git tag v1.0.37 && git push origin v1.0.37
+#  - Actions 탭에서 직접 실행(workflow_dispatch)하면 빌드 결과를 아티팩트로만 올린다.
+# 서명: 저장소 시크릿 MSIX_CERT_BASE64(PFX의 base64)와 MSIX_CERT_PASSWORD가 있으면 그 인증서로,
+#       없으면 자체 서명 인증서로 서명하고 .cer를 함께 올린다.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Build zip / msix (without ffmpeg)
+        id: build
+        shell: pwsh
+        env:
+          MSIX_CERT_BASE64: ${{ secrets.MSIX_CERT_BASE64 }}
+          MSIX_CERT_PASSWORD: ${{ secrets.MSIX_CERT_PASSWORD }}
+        run: ./packaging/build-release.ps1 -OutDir artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyPlayer-${{ steps.build.outputs.version }}
+          path: |
+            artifacts/*.zip
+            artifacts/*.msix
+            artifacts/*.cer
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: MyPlayer ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            artifacts/*.zip
+            artifacts/*.msix
+            artifacts/*.cer
+          body: |
+            ## 설치
+            - **zip**: 압축을 푼 뒤 `MyPlayer.exe`를 실행합니다(.NET 런타임 포함).
+            - **msix**: 자체 서명 패키지라면 먼저 `.cer`를 "로컬 컴퓨터 > 신뢰할 수 있는 사람" 저장소에 설치한 뒤 msix를 설치합니다.
+
+            > FFmpeg 7.1 공유 라이브러리(x64)는 포함하지 않습니다. 저장소 `lib` 폴더의 파일을 다음 위치에 넣어 주세요(`avcodec-61.zip`은 첫 실행 때 자동으로 풀립니다).
+            > - zip: 실행 파일 옆 `ffmpeg\bin`
+            > - msix: `%LOCALAPPDATA%\MyPlayer\ffmpeg\bin`

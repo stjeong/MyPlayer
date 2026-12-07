@@ -8,7 +8,7 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <RootNamespace>MyPlayer</RootNamespace>
         <AssemblyName>MyPlayer</AssemblyName>
-        <Version>1.0.36</Version>
+        <Version>1.0.37</Version>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <PlatformTarget>x64</PlatformTarget>
         <!-- exe 아이콘(탐색기, 연결 프로그램 목록). 생성 스크립트: ..\tools\make_icon.py -->
@@ -30,8 +30,9 @@
         <EmbeddedResource Include="Resources\MyPlayer.ico" LogicalName="MyPlayer.ico" />
     </ItemGroup>
 
-    <!-- FFmpeg 7.1 공유 라이브러리(x64)를 출력 폴더의 ffmpeg\bin 으로 복사 -->
-    <ItemGroup>
+    <!-- FFmpeg 7.1 공유 라이브러리(x64)를 출력 폴더의 ffmpeg\bin 으로 복사.
+         -p:IncludeFFmpeg=false 로 빌드하면 제외한다(GitHub Actions 릴리스 빌드). -->
+    <ItemGroup Condition="'$(IncludeFFmpeg)' != 'false'">
         <None Include="..\lib\avcodec-61.zip" Link="ffmpeg\bin\avcodec-61.zip">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>

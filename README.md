@@ -120,6 +120,36 @@ FFmpeg 7.1 공유 라이브러리(x64)는 `lib\`에 있으며, 빌드할 때 출
 - 프로그램이 처음 시작할 때 `ffmpeg\bin\avcodec-61.zip`을 그 폴더에 풀고 zip을 지웁니다.
 - `avcodec-61.dll`이 이미 있으면 압축을 풀지 않고 zip만 지웁니다.
 
+FFmpeg DLL은 다음 순서로 찾습니다.
+
+1. 실행 파일 옆 `ffmpeg\bin\`
+2. `%LOCALAPPDATA%\MyPlayer\ffmpeg\bin\` (설치 폴더에 쓸 수 없는 MSIX 설치본용)
+3. 실행 파일 폴더
+
+## 릴리스 (GitHub Actions)
+
+`.github/workflows/release.yml`이 Windows 러너에서 릴리스용 **zip**과 **msix**를 만듭니다.
+
+- 릴리스 빌드에는 FFmpeg DLL(`ffmpeg` 폴더)이 들어가지 않습니다(`-p:IncludeFFmpeg=false`). 위의 FFmpeg DLL 위치 중 하나에 직접 넣어야 합니다.
+- .NET 런타임을 포함한 self-contained(win-x64) 빌드입니다.
+
+| 실행 방법 | 결과 |
+|---|---|
+| `v*` 태그 푸시 (예: `git tag v1.0.37 && git push origin v1.0.37`) | GitHub Release를 만들고 zip, msix, .cer를 올립니다. |
+| Actions 탭에서 **Run workflow** | 빌드 결과를 워크플로 아티팩트로만 올립니다. |
+
+**msix 서명**
+
+- 저장소 시크릿 `MSIX_CERT_BASE64`(PFX 파일의 base64)와 `MSIX_CERT_PASSWORD`가 있으면 그 인증서로 서명합니다.
+- 시크릿이 없으면 자체 서명 인증서(`CN=MyPlayer`)로 서명하고 `.cer`를 함께 올립니다.
+- 자체 서명 패키지를 설치하려면 먼저 `.cer`를 **로컬 컴퓨터 > 신뢰할 수 있는 사람** 저장소에 설치해야 합니다.
+
+로컬에서도 같은 결과물을 만들 수 있습니다. PowerShell 7과 Windows SDK가 필요합니다.
+
+```
+pwsh packaging\build-release.ps1 -OutDir artifacts
+```
+
 ## 폴더 구조
 
 ```
