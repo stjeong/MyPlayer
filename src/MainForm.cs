@@ -46,7 +46,7 @@ internal sealed class MainForm : Form
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "MyPlayer";
+        SetTitle(null);
         Icon = AppIcon.Main ?? Icon;
         ClientSize = new Size(960, 600);
         MinimumSize = new Size(420, 300);
@@ -83,8 +83,9 @@ internal sealed class MainForm : Form
         viewMenu.DropDownItems.AddRange(new ToolStripItem[] { layoutMenu, new ToolStripSeparator(), _darkThemeItem, new ToolStripSeparator(), settingsItem });
 
         var helpMenu = new ToolStripMenuItem("도움말(&H)");
+        var updateItem = new ToolStripMenuItem("최신 버전 업데이트(&U)...", null, async (_, _) => await UpdateToLatestAsync());
         var aboutItem = new ToolStripMenuItem("정보(&A)...", null, (_, _) => ShowAbout());
-        helpMenu.DropDownItems.Add(aboutItem);
+        helpMenu.DropDownItems.AddRange(new ToolStripItem[] { updateItem, new ToolStripSeparator(), aboutItem });
 
         _menu.Items.AddRange(new ToolStripItem[] { fileMenu, viewMenu, helpMenu });
         MainMenuStrip = _menu;
@@ -308,7 +309,7 @@ internal sealed class MainForm : Form
         engine.Ended += () => PostToUi(() => { if (_engine == engine) OnPlaybackEnded(); });
 
         _currentPath = path;
-        Text = $"{Path.GetFileName(path)} - MyPlayer";
+        SetTitle(Path.GetFileName(path));
         _seekBar.Maximum = engine.Duration;
         _seekBar.Value = startPosition;
         if (startPosition > 0) engine.Seek(startPosition);
@@ -554,13 +555,13 @@ internal sealed class MainForm : Form
         // 제목/상태바는 지금 보이는 레이아웃의 내용 기준
         if (layout == ViewLayout.Image)
         {
-            Text = _imagePath != null ? $"{Path.GetFileName(_imagePath)} - MyPlayer" : "MyPlayer";
+            SetTitle(_imagePath != null ? Path.GetFileName(_imagePath) : null);
             _codecLabel.Text = _imagePath != null ? _imageStatus : "열린 이미지가 없습니다.";
             _infoLabel.Text = "이미지";
         }
         else
         {
-            Text = _currentPath != null && _engine != null ? $"{Path.GetFileName(_currentPath)} - MyPlayer" : "MyPlayer";
+            SetTitle(_currentPath != null && _engine != null ? Path.GetFileName(_currentPath) : null);
             if (_engine != null)
             {
                 UpdateCodecStatus();
@@ -1174,12 +1175,106 @@ internal sealed class MainForm : Form
         }
     }
 
+    /// <summary>csproj의 Version(예: 1.0.40).</summary>
+    private static readonly string AppVersion = Assembly.GetExecutingAssembly().GetName().Version is { } v
+        ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
+
+    /// <summary>제목 표시줄에 쓰는 프로그램 이름(버전 포함). 새 버전이 있으면 함께 알린다.</summary>
+    private static string AppTitle => Updater.NewerRelease is { } newer
+        ? $"MyPlayer {AppVersion}  [새 버전 {newer.Version} 있음 - 도움말 > 최신 버전 업데이트]"
+        : $"MyPlayer {AppVersion}";
+
+    private string? _titleFile; // 제목 앞에 붙는 파일 이름(없으면 null)
+
+    /// <summary>제목 표시줄: "파일 이름 - MyPlayer 버전" 또는 "MyPlayer 버전".</summary>
+    private void SetTitle(string? fileName)
+    {
+        _titleFile = fileName;
+        Text = fileName != null ? $"{fileName} - {AppTitle}" : AppTitle;
+    }
+
+    /// <summary>새 버전 확인 결과가 바뀌었을 때 제목을 다시 만든다.</summary>
+    public void RefreshTitle() => SetTitle(_titleFile);
+
+    /// <summary>
+    /// 도움말 > 최신 버전 업데이트: GitHub에서 최신 릴리스를 확인하고, 새 버전이면 내려받아 설치한 뒤 MyPlayer를 끝낸다.
+    /// </summary>
+    private async Task UpdateToLatestAsync()
+    {
+        Updater.ReleaseInfo latest;
+        UseWaitCursor = true;
+        try
+        {
+            latest = await Updater.CheckAsync();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "최신 버전을 확인하지 못했습니다.\n\n" + ex.Message, "MyPlayer 업데이트",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        finally
+        {
+            UseWaitCursor = false;
+        }
+
+        if (latest.Version <= Updater.CurrentVersion)
+        {
+            MessageBox.Show(this, $"최신 버전을 사용하고 있습니다.\n\n현재 버전: {AppVersion}\nGitHub 최신 버전: {latest.Version}",
+                "MyPlayer 업데이트", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        Updater.Asset? asset = Updater.AssetFor(latest);
+        if (asset == null)
+        {
+            MessageBox.Show(this, $"새 버전 {latest.Version}의 설치 파일이 릴리스에 없습니다.\n\n{latest.PageUrl}", "MyPlayer 업데이트",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        string how = Updater.IsPackaged
+            ? "내려받은 MSIX 패키지를 앱 설치 관리자로 엽니다."
+            : "설치하는 동안 MyPlayer가 종료되고, 끝나면 다시 실행됩니다.";
+        if (MessageBox.Show(this,
+                $"새 버전이 있습니다.\n\n현재 버전: {AppVersion}\n새 버전: {latest.Version}\n\n" +
+                $"내려받아 설치할까요? ({asset.Size / 1048576.0:0.0} MB)\n{how}",
+                "MyPlayer 업데이트", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return;
+
+        string? file = null;
+        using (var download = new DownloadProgressForm(
+                   "MyPlayer - 업데이트 내려받기",
+                   $"MyPlayer {latest.Version}을(를) GitHub에서 내려받습니다.\n{asset.Name}",
+                   asset.Size,
+                   async (progress, cancel) => file = await Updater.DownloadAsync(asset, progress, cancel),
+                   _settings.DarkTheme))
+        {
+            DialogResult result = download.ShowDialog(this);
+            if (result == DialogResult.Abort)
+                MessageBox.Show(this, "업데이트를 내려받지 못했습니다.\n\n" + download.ErrorMessage, "MyPlayer 업데이트",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (result != DialogResult.OK || file == null) return;
+        }
+
+        try
+        {
+            Updater.StartInstall(file);
+        }
+        catch (Exception ex)
+        {
+            // 관리자 권한 요청(UAC)을 거절한 경우도 여기로 온다.
+            MessageBox.Show(this, "업데이트를 설치하지 못했습니다.\n\n" + ex.Message, "MyPlayer 업데이트",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        Application.Exit(); // 모든 창을 닫아 설치 스크립트(또는 앱 설치 관리자)가 파일을 바꿀 수 있게 한다.
+    }
+
     private void ShowAbout()
     {
-        Version? v = Assembly.GetExecutingAssembly().GetName().Version;
-        string version = v == null ? "?" : $"{v.Major}.{v.Minor}.{v.Build}";
         MessageBox.Show(this,
-            $"MyPlayer  버전 {version}\n\n" +
+            $"MyPlayer  버전 {AppVersion}\n\n" +
             "FFmpeg 기반 동영상 플레이어\n\n" +
             $"FFmpeg {FFmpegLoader.Version} (FFmpeg.AutoGen)\n" +
             $".NET {Environment.Version}",

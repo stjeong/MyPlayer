@@ -23,7 +23,13 @@ internal static class Program
         // 첫 실행 등으로 FFmpeg DLL이 없으면(릴리스 빌드는 포함하지 않음) GitHub 저장소에서 내려받는다.
         if (FFmpegLoader.FindLibraryDir() == null)
         {
-            using var download = new FFmpegDownloadForm(FFmpegDownloader.ChooseTargetDir(), PlayerContext.Settings.DarkTheme);
+            string target = FFmpegDownloader.ChooseTargetDir();
+            using var download = new DownloadProgressForm(
+                "MyPlayer - FFmpeg 내려받기",
+                "FFmpeg 라이브러리가 없어 GitHub에서 내려받습니다(처음 한 번).\n저장 위치: " + target,
+                FFmpegDownloader.TotalBytes,
+                (progress, cancel) => FFmpegDownloader.DownloadAsync(target, progress, cancel),
+                PlayerContext.Settings.DarkTheme);
             if (download.ShowDialog() == DialogResult.Abort)
                 MessageBox.Show("FFmpeg 라이브러리를 내려받지 못했습니다.\n\n" + download.ErrorMessage,
                     "MyPlayer", MessageBoxButtons.OK, MessageBoxIcon.Error);

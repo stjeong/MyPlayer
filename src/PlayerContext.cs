@@ -1,4 +1,4 @@
-namespace MyPlayer;
+﻿namespace MyPlayer;
 
 /// <summary>
 /// 한 프로세스 안의 여러 메인 창(Ctrl+N)을 관리한다. 마지막 창이 닫히면 프로그램을 끝낸다.
@@ -16,10 +16,36 @@ internal sealed class PlayerContext : ApplicationContext
     private readonly List<MainForm> _windows = new();
     private MainForm? _lastActive;
 
+    // 최신 버전 확인: 시작하고 잠시 뒤 한 번, 그 뒤로는 하루마다
+    private static readonly TimeSpan FirstUpdateCheckDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromDays(1);
+    private readonly System.Windows.Forms.Timer _updateTimer = new();
+
     public PlayerContext(string? fileToOpen)
     {
         Current = this;
         OpenWindow(fileToOpen, null);
+
+        // 새 버전을 찾으면 모든 창의 제목 표시줄에 알린다(확인은 작업 스레드에서 끝날 수 있으므로 UI 스레드로 넘김).
+        Updater.NewerReleaseChanged += () =>
+        {
+            MainForm? any = _windows.FirstOrDefault(w => w.IsHandleCreated && !w.IsDisposed);
+            any?.BeginInvoke(() => { foreach (MainForm w in _windows) w.RefreshTitle(); });
+        };
+        _updateTimer.Interval = (int)FirstUpdateCheckDelay.TotalMilliseconds;
+        _updateTimer.Tick += async (_, _) =>
+        {
+            _updateTimer.Interval = (int)UpdateCheckInterval.TotalMilliseconds;
+            try { await Updater.CheckAsync(); }
+            catch { /* 오프라인 등: 조용히 넘어가고 다음 주기에 다시 확인 */ }
+        };
+        _updateTimer.Start();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _updateTimer.Dispose();
+        base.Dispose(disposing);
     }
 
     public IReadOnlyList<MainForm> Windows => _windows;

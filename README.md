@@ -68,6 +68,19 @@ FFmpeg 기반의 Windows용 미디어 플레이어입니다. 동영상, 오디�
 - 파일을 창에 끌어다 놓아 열 수 있습니다.
 - **다크 테마**(**보기 > 다크 테마**)를 켜면 열린 모든 창에 적용됩니다.
 - **윈도우 시작 시 자동 실행**은 **보기 > 설정**에서 켜고 끕니다.
+- 창 제목 표시줄에 프로그램 버전이 표시됩니다. 예: `MyPlayer 1.0.41`
+
+### 최신 버전 업데이트
+
+- **새 버전 알림**: 실행하고 5초 뒤에 한 번, 그 뒤로는 실행 중 하루마다 GitHub Releases에서 새 버전이 있는지 확인합니다.
+  - 새 버전이 있으면 모든 창의 제목 표시줄에 `[새 버전 x.y.z 있음 - 도움말 > 최신 버전 업데이트]`가 함께 표시됩니다.
+  - 확인에 실패하면(오프라인 등) 조용히 넘어가고 다음 주기에 다시 확인합니다.
+- **도움말 > 최신 버전 업데이트**: 최신 릴리스를 확인하고, 새 버전이면 내려받아 설치합니다.
+  - 내려받은 파일은 GitHub가 알려 주는 SHA-256으로 확인합니다.
+  - zip 설치본: MyPlayer를 종료하고 새 파일을 설치 폴더에 덮어쓴 뒤 다시 실행합니다.
+    - `ffmpeg` 폴더와 그 밖의 기존 파일은 지우지 않습니다.
+    - 설치 폴더에 쓸 수 없으면(Program Files 등) 관리자 권한을 요청합니다.
+  - MSIX 설치본: 내려받은 `.msix`를 앱 설치 관리자로 엽니다.
 
 ### 탐색기 연결 프로그램 자동 등록
 
@@ -168,6 +181,9 @@ src/
   MainForm.cs            메인 창 (메뉴, 레이아웃, 단축키, 컨트롤 막대)
   SettingsForm.cs        설정 창
   FFmpegLoader.cs        FFmpeg DLL 로드 (zip 압축 해제 포함)
+  FFmpegDownloader.cs    FFmpeg DLL 첫 실행 내려받기
+  Updater.cs             최신 버전 확인, 내려받기, 설치
+  DownloadProgressForm.cs 내려받기 진행 창
   ShellRegistration.cs   탐색기 연결 프로그램 등록
   StartupRegistration.cs 윈도우 시작 시 자동 실행 등록
   AppSettings.cs, Playlist.cs, RecentImages.cs   저장 데이터
