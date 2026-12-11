@@ -326,30 +326,40 @@ internal sealed unsafe class MediaEngine : IDisposable
 
         if (_hwRequested)
         {
-            // 1) 기본 디코더 + hwaccel (D3D11VA → DXVA2 → CUDA → Vulkan)
-            foreach (var type in HwDeviceOrder)
+            // 1) 디코더 + hwaccel (D3D11VA → DXVA2 → CUDA → Vulkan)
+            //    기본 디코더가 hwaccel을 지원하지 않는 외부 라이브러리일 수 있다(AV1 → libdav1d).
+            //    그럴 때는 FFmpeg 내장 디코더(av1)로 hwaccel을 시도한다.
+            AVCodec* native = ffmpeg.avcodec_find_decoder_by_name(ffmpeg.avcodec_get_name(id));
+            var candidates = native != null && native != dec ? new[] { (IntPtr)dec, (IntPtr)native } : new[] { (IntPtr)dec };
+            foreach (IntPtr candidate in candidates)
             {
-                if (!SupportsHwDevice(dec, type)) continue;
-                AVBufferRef* device = type == AVHWDeviceType.AV_HWDEVICE_TYPE_D3D11VA
-                    ? CreateSharedD3D11Device()
-                    : CreateHwDevice(type);
-                if (device == null) continue;
-
-                AVCodecContext* ctx = CreateCodecContext(dec, st);
-                ctx->hw_device_ctx = ffmpeg.av_buffer_ref(device);
-                ctx->extra_hw_frames = 2; // 이전 프레임 탐색 시 프레임 하나를 붙잡아 두므로 여유분 확보
-                ffmpeg.av_buffer_unref(&device);
-                if (ctx != null && ffmpeg.avcodec_open2(ctx, dec, null) >= 0)
+                var hwDec = (AVCodec*)candidate;
+                // 기본 디코더가 아니면(내장 av1 등) 하드웨어로 못 풀 때 소프트웨어로 대신 풀지 않으므로, 실제로 풀어 보고 고른다.
+                bool verify = hwDec != dec;
+                foreach (var type in HwDeviceOrder)
                 {
-                    _hwDeviceType = type;
-                    _videoDecoderName = FFmpegLoader.Str(dec->name) ?? "";
-                    return ctx;
+                    if (!SupportsHwDevice(hwDec, type)) continue;
+                    AVBufferRef* device = type == AVHWDeviceType.AV_HWDEVICE_TYPE_D3D11VA
+                        ? CreateSharedD3D11Device()
+                        : CreateHwDevice(type);
+                    if (device == null) continue;
+
+                    AVCodecContext* ctx = CreateCodecContext(hwDec, st);
+                    ctx->hw_device_ctx = ffmpeg.av_buffer_ref(device);
+                    ctx->extra_hw_frames = 2; // 이전 프레임 탐색 시 프레임 하나를 붙잡아 두므로 여유분 확보
+                    ffmpeg.av_buffer_unref(&device);
+                    if (ffmpeg.avcodec_open2(ctx, hwDec, null) >= 0 && (!verify || ProbeHardwareDecode(ctx, st->index)))
+                    {
+                        _hwDeviceType = type;
+                        _videoDecoderName = FFmpegLoader.Str(hwDec->name) ?? "";
+                        return ctx;
+                    }
+                    ffmpeg.avcodec_free_context(&ctx);
                 }
-                ffmpeg.avcodec_free_context(&ctx);
             }
 
-            // 2) 전용 하드웨어 디코더 (NVIDIA CUVID, Intel QSV)
-            string baseName = FFmpegLoader.Str(dec->name) ?? ffmpeg.avcodec_get_name(id);
+            // 2) 전용 하드웨어 디코더 (NVIDIA CUVID, Intel QSV). 이름은 코덱 이름 기준(av1_cuvid 등)
+            string baseName = ffmpeg.avcodec_get_name(id);
             foreach (string suffix in HwDecoderSuffixes)
             {
                 AVCodec* hwDec = ffmpeg.avcodec_find_decoder_by_name(baseName + suffix);
@@ -371,6 +381,40 @@ internal sealed unsafe class MediaEngine : IDisposable
         ffmpeg.avcodec_open2(sw, dec, null).ThrowIfError("비디오 디코더를 열 수 없습니다");
         _videoDecoderName = FFmpegLoader.Str(dec->name) ?? "";
         return sw;
+    }
+
+    /// <summary>
+    /// 열어 둔 하드웨어 디코더로 파일 앞부분을 실제로 풀어 본다. 하드웨어 프레임이 하나 나오면 true.
+    /// 별도의 디먹서로 읽으므로 재생용 디먹서 위치는 바뀌지 않고, 끝나면 디코더를 비워 둔다.
+    /// </summary>
+    private bool ProbeHardwareDecode(AVCodecContext* ctx, int streamIndex)
+    {
+        AVFormatContext* fmt = null;
+        AVPacket* pkt = ffmpeg.av_packet_alloc();
+        AVFrame* frame = ffmpeg.av_frame_alloc();
+        try
+        {
+            if (ffmpeg.avformat_open_input(&fmt, _path, null, null) < 0) return false;
+            if (ffmpeg.avformat_find_stream_info(fmt, null) < 0) return false;
+            for (int packets = 0; packets < 200 && ffmpeg.av_read_frame(fmt, pkt) >= 0; ffmpeg.av_packet_unref(pkt))
+            {
+                if (pkt->stream_index != streamIndex) continue;
+                packets++;
+                int ret = ffmpeg.avcodec_send_packet(ctx, pkt);
+                if (ret < 0 && ret != ffmpeg.AVERROR(ffmpeg.EAGAIN)) return false;
+                ret = ffmpeg.avcodec_receive_frame(ctx, frame);
+                if (ret >= 0) return frame->hw_frames_ctx != null;
+                if (ret != ffmpeg.AVERROR(ffmpeg.EAGAIN)) return false;
+            }
+            return false;
+        }
+        finally
+        {
+            ffmpeg.av_frame_free(&frame);
+            ffmpeg.av_packet_free(&pkt);
+            if (fmt != null) ffmpeg.avformat_close_input(&fmt);
+            ffmpeg.avcodec_flush_buffers(ctx);
+        }
     }
 
     private static AVBufferRef* CreateHwDevice(AVHWDeviceType type)
