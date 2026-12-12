@@ -1125,6 +1125,25 @@ internal sealed class MainForm : Form
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
+    /// <summary>F 키로 전체 화면에 들어갈 수 있는 상태인지: 비디오 레이아웃에서 동영상이 열려 있거나, 이미지 레이아웃에서 이미지를 보고 있음.</summary>
+    private bool CanEnterFullScreen =>
+        (_layout == ViewLayout.Video && _engine is { HasVideo: true }) ||
+        (_layout == ViewLayout.Image && _imagePath != null);
+
+    protected override void WndProc(ref Message m)
+    {
+        const int WM_SYSCOMMAND = 0x0112, SC_MAXIMIZE = 0xF030;
+        // 제목 표시줄의 최대화 버튼(시스템 메뉴의 "최대화" 포함): F 키처럼 프레임 없는 전체 화면으로 바꾼다.
+        // 전체 화면으로 볼 내용이 없으면(F 키가 동작하지 않는 상태) 보통의 최대화를 한다.
+        // 제목 표시줄 더블 클릭(0xF032)이나 화면 위쪽으로 끌어 붙이기는 그대로 보통의 최대화다.
+        if (m.Msg == WM_SYSCOMMAND && (int)(m.WParam.ToInt64() & 0xFFFF) == SC_MAXIMIZE && !_fullScreen && CanEnterFullScreen)
+        {
+            ToggleFullScreen();
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
     /// <summary>
     /// 창 테두리·메뉴·컨트롤 막대·상태바 없이 화면 전체를 덮도록 전환/복원.
     /// 맨 앞 고정(TopMost)은 하지 않으며, 전체 화면 중 T 키로 따로 켜고 끈다. 복원 시에는 해제한다.
