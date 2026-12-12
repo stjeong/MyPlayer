@@ -25,11 +25,17 @@ internal sealed class VideoView : Control
 
         Renderer = new D3DRenderer();
         _surface = new VideoSurface(Renderer) { Dock = DockStyle.Fill, Visible = false };
-        _surface.MouseDoubleClick += (_, e) => OnMouseDoubleClick(e);
+        _surface.MouseClick += (_, e) => VideoClicked?.Invoke(e);
         Controls.Add(_surface);
     }
 
     public D3DRenderer Renderer { get; }
+
+    /// <summary>
+    /// 재생 중인 영상 화면을 클릭했을 때. 더블 클릭의 두 번째 클릭은 포함하지 않으므로
+    /// 더블 클릭해도 한 번만 발생한다.
+    /// </summary>
+    public event Action<MouseEventArgs>? VideoClicked;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string PlaceholderText { get; set; } = "";

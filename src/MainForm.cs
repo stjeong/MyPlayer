@@ -110,6 +110,9 @@ internal sealed class MainForm : Form
         _video.PlaceholderText = "파일 > 열기 또는 동영상/음악/이미지 파일을 끌어다 놓으세요";
         _video.AudioPlaceholderText = "재생 중인 음악이 없습니다.\n오른쪽 목록에서 곡을 더블 클릭하거나 음악 파일을 끌어다 놓으세요.";
         _video.ImagePlaceholderText = "열린 이미지가 없습니다.\n오른쪽 목록에서 이미지를 더블 클릭하거나 이미지 파일을 끌어다 놓으세요.";
+        // 영상 화면 클릭: 재생/일시정지(재생 버튼과 같은 동작이라 버튼 모양도 함께 바뀐다).
+        _video.VideoClicked += e => { if (e.Button == MouseButtons.Left) TogglePlayPause(); };
+        // 영상이 아닌 화면(오디오 표지 등)은 기존처럼 더블 클릭으로 재생/일시정지.
         _video.MouseDoubleClick += (_, _) => TogglePlayPause();
 
         // ── 재생 컨트롤 막대 ───────────────────────────────
