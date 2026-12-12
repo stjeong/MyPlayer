@@ -43,6 +43,19 @@ internal sealed class MainForm : Form
     private Rectangle _restoreBounds;
     private FormWindowState _restoreState;
 
+    // 전체 화면에서 마우스를 화면 맨 위로 가져가면 잠깐 뜨는 'X'(전체 화면 해제) 버튼
+    private static readonly TimeSpan ExitButtonDuration = TimeSpan.FromSeconds(5);
+    private FullScreenExitButton? _exitButton;
+    private System.Windows.Forms.Timer? _exitButtonTimer;
+    private DateTime _exitButtonHideAt;
+
+    // 전체 화면에서 마우스를 화면 맨 아래로 내리면 밀려 올라오는 재생 컨트롤 막대
+    private static readonly TimeSpan BarLingerDuration = TimeSpan.FromSeconds(2);
+    private FullScreenBarHost? _barHost;
+    private bool _barFloating;      // 컨트롤 막대가 _barHost로 옮겨져 있음(이미지가 아닌 레이아웃의 전체 화면)
+    private int _barChildIndex;     // 메인 창으로 되돌릴 때의 자리(도킹 순서)
+    private DateTime _barLowerAt;
+
     public MainForm(string? fileToOpen)
     {
         SuspendLayout();
@@ -295,6 +308,10 @@ internal sealed class MainForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _uiTimer.Stop();
+        _exitButtonTimer?.Dispose();
+        _exitButton?.Dispose();
+        UnfloatControlBar(); // 막대를 메인 창으로 되돌려 함께 정리되게 한다
+        _barHost?.Dispose();
         // 마지막으로 보던 레이아웃을 기억한다(창이 여러 개면 나중에 닫은 창 기준).
         if (_settings.LastLayout != _layout)
         {
@@ -641,7 +658,7 @@ internal sealed class MainForm : Form
         // 전체 화면에서는 오른쪽 목록도 숨긴다(이미지 전체 화면에서 ↑/↓로 넘겨도 계속 숨김).
         _playlistPanel.Visible = layout == ViewLayout.Audio && !_fullScreen;
         _imagesPanel.Visible = layout == ViewLayout.Image && !_fullScreen;
-        _controlBar.Visible = layout != ViewLayout.Image && !_fullScreen;
+        _controlBar.Visible = _barFloating || (layout != ViewLayout.Image && !_fullScreen);
         ResumeLayout(true);
 
         foreach (var (l, item) in _layoutItems) item.Checked = l == layout;
@@ -1130,10 +1147,14 @@ internal sealed class MainForm : Form
             FormBorderStyle = FormBorderStyle.None;
             Bounds = Screen.FromControl(this).Bounds;
             _fullScreen = true;
+            if (_layout != ViewLayout.Image) FloatControlBar();
+            StartExitButtonWatch();
         }
         else
         {
             _fullScreen = false;
+            StopExitButtonWatch();
+            UnfloatControlBar();
             TopMost = false;
             FormBorderStyle = FormBorderStyle.Sizable;
             Bounds = _restoreBounds;
@@ -1147,6 +1168,116 @@ internal sealed class MainForm : Form
         ResumeLayout(true);
         Activate();
     }
+
+    #region 전체 화면 해제 버튼
+
+    private void StartExitButtonWatch()
+    {
+        if (_exitButtonTimer == null)
+        {
+            _exitButtonTimer = new System.Windows.Forms.Timer { Interval = 100 };
+            _exitButtonTimer.Tick += (_, _) => UpdateExitButton();
+        }
+        _exitButtonTimer.Start();
+    }
+
+    private void StopExitButtonWatch()
+    {
+        _exitButtonTimer?.Stop();
+        _exitButton?.Hide();
+        _barHost?.HideNow();
+    }
+
+    /// <summary>전체 화면에 들어갈 때: 컨트롤 막대를 메인 창에서 떼어 밀려 올라오는 창(_barHost)으로 옮긴다.</summary>
+    private void FloatControlBar()
+    {
+        if (_barFloating) return;
+        _barHost ??= new FullScreenBarHost();
+        _barHost.BackColor = BackColor; // 막대의 배경/글자색은 부모 것을 따르므로 메인 창과 맞춘다
+        _barHost.ForeColor = ForeColor;
+        _barHost.Font = Font;
+        _barChildIndex = Controls.GetChildIndex(_controlBar);
+        Controls.Remove(_controlBar);
+        _controlBar.Dock = DockStyle.Top;
+        _barHost.Controls.Add(_controlBar);
+        _controlBar.Visible = true;
+        _barFloating = true;
+    }
+
+    /// <summary>전체 화면에서 나올 때: 컨트롤 막대를 메인 창의 원래 자리(아래쪽 도킹)로 되돌린다.</summary>
+    private void UnfloatControlBar()
+    {
+        if (!_barFloating || _barHost == null) return;
+        _barHost.HideNow();
+        _barHost.Controls.Remove(_controlBar);
+        _barFloating = false;
+        _controlBar.Visible = false; // 호출한 쪽(ToggleFullScreen)이 레이아웃에 맞게 다시 보인다
+        _controlBar.Dock = DockStyle.Bottom;
+        Controls.Add(_controlBar);
+        Controls.SetChildIndex(_controlBar, _barChildIndex);
+    }
+
+    /// <summary>
+    /// 전체 화면 동안 주기적으로: 마우스가 화면 맨 아래에 닿으면 컨트롤 막대를 밀어 올리고,
+    /// 마우스가 막대를 벗어난 지 2초가 지나면 내린다. 막대를 끌고 있는 동안(탐색/볼륨)에는 내리지 않는다.
+    /// </summary>
+    private void UpdateFloatingBar(Point cursor, Rectangle screen)
+    {
+        if (!_barFloating || _barHost == null) return;
+
+        bool overBar = _barHost.Visible && _barHost.Bounds.Contains(cursor);
+        bool atBottom = ActiveForm == this && cursor.X >= screen.Left && cursor.X < screen.Right
+            && cursor.Y < screen.Bottom && cursor.Y >= screen.Bottom - LogicalToDeviceUnits(3);
+        bool dragging = _barHost.Visible && MouseButtons != MouseButtons.None;
+
+        if (atBottom || overBar || dragging)
+        {
+            _barLowerAt = DateTime.UtcNow + BarLingerDuration;
+            if (atBottom && !_barHost.Raised)
+                _barHost.Raise(this, screen, _controlBar.GetPreferredSize(new Size(screen.Width, 0)).Height);
+        }
+        else if (_barHost.Raised && DateTime.UtcNow >= _barLowerAt)
+        {
+            _barHost.Lower();
+        }
+    }
+
+    /// <summary>
+    /// 전체 화면 동안 주기적으로: 마우스가 화면 맨 위에 닿으면 'X' 버튼을 띄우고, 마지막으로 닿은 때부터 5초 뒤에 숨긴다.
+    /// 마우스가 버튼 위에 있는 동안에는 숨기지 않는다. 다른 프로그램이 앞에 있을 때는 띄우지 않는다.
+    /// </summary>
+    private void UpdateExitButton()
+    {
+        if (!_fullScreen || IsDisposed) { StopExitButtonWatch(); return; }
+
+        Point cursor = Cursor.Position;
+        Rectangle screen = Bounds;
+        UpdateFloatingBar(cursor, screen);
+        bool overButton = _exitButton is { Visible: true } && _exitButton.Bounds.Contains(cursor);
+        bool atTop = ActiveForm == this && cursor.X >= screen.Left && cursor.X < screen.Right
+            && cursor.Y >= screen.Top && cursor.Y < screen.Top + LogicalToDeviceUnits(3);
+
+        if (atTop || overButton)
+        {
+            _exitButtonHideAt = DateTime.UtcNow + ExitButtonDuration;
+            if (atTop)
+            {
+                if (_exitButton == null)
+                {
+                    _exitButton = new FullScreenExitButton();
+                    // 클릭 처리 중에 버튼 창을 숨기지 않도록 전환은 메시지 처리가 끝난 뒤에 한다.
+                    _exitButton.Click += (_, _) => BeginInvoke(() => { if (_fullScreen) ToggleFullScreen(); });
+                }
+                _exitButton.ShowAt(this, screen, DeviceDpi);
+            }
+        }
+        else if (_exitButton is { Visible: true } && DateTime.UtcNow >= _exitButtonHideAt)
+        {
+            _exitButton.Hide();
+        }
+    }
+
+    #endregion
 
     private void UpdateButtons()
     {
