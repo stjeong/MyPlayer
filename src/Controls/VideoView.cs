@@ -25,7 +25,7 @@ internal sealed class VideoView : Control
 
         Renderer = new D3DRenderer();
         _surface = new VideoSurface(Renderer) { Dock = DockStyle.Fill, Visible = false };
-        _surface.MouseClick += (_, e) => VideoClicked?.Invoke(e);
+        _surface.MouseClick += (_, e) => { if (!_surface.ClickActivatedWindow) VideoClicked?.Invoke(e); };
         Controls.Add(_surface);
     }
 
@@ -33,7 +33,7 @@ internal sealed class VideoView : Control
 
     /// <summary>
     /// 재생 중인 영상 화면을 클릭했을 때. 더블 클릭의 두 번째 클릭은 포함하지 않으므로
-    /// 더블 클릭해도 한 번만 발생한다.
+    /// 더블 클릭해도 한 번만 발생한다. 창이 비활성일 때 창을 활성화하려고 누른 클릭은 제외한다.
     /// </summary>
     public event Action<MouseEventArgs>? VideoClicked;
 
@@ -282,6 +282,38 @@ internal sealed class VideoView : Control
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque, true);
             SetStyle(ControlStyles.OptimizedDoubleBuffer, false);
         }
+
+        private bool _activating; // WM_MOUSEACTIVATE 때 창이 비활성이었음(이번 버튼 누름이 창을 활성화함)
+
+        /// <summary>
+        /// 지금 처리 중인 클릭이, 비활성이던 창을 활성화한 클릭인지(마우스 버튼을 누를 때 정해진다).
+        /// 다른 프로그램을 쓰다가 창을 클릭해 돌아올 때 재생/일시정지가 바뀌지 않게 하는 데 쓴다.
+        /// </summary>
+        public bool ClickActivatedWindow { get; private set; }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int WM_MOUSEACTIVATE = 0x0021;
+            // 버튼을 누른 순간(아직 활성화 전)에 최상위 창이 앞에 있는지 본다. MouseDown 때는 이미 활성화된 뒤다.
+            if (m.Msg == WM_MOUSEACTIVATE)
+                _activating = GetForegroundWindow() != GetAncestor(Handle, GA_ROOT);
+            base.WndProc(ref m);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            ClickActivatedWindow = _activating;
+            _activating = false;
+            base.OnMouseDown(e);
+        }
+
+        private const uint GA_ROOT = 2;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
 
         protected override void OnHandleCreated(EventArgs e)
         {
