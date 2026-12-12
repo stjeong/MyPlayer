@@ -80,6 +80,9 @@ internal static class Theme
                 cb.BackColor = p.Back;
                 cb.ForeColor = p.Fore;
                 break;
+            case ListView lv:
+                ListViewTheming.Apply(lv, p, dark);
+                break;
             case Label l:
                 l.BackColor = Color.Transparent;
                 l.ForeColor = l.Tag as string == "subtle" ? p.SubtleFore : p.Fore;

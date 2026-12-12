@@ -20,6 +20,8 @@ internal sealed class MainForm : Form
     private readonly Random _random = new();
     private readonly RecentImages _recentImages = PlayerContext.RecentImages;
     private readonly RecentImagesPanel _imagesPanel = new() { Dock = DockStyle.Right, Visible = false };
+    private readonly PanelSplitter _playlistSplitter;
+    private readonly PanelSplitter _imagesSplitter;
     private readonly SeekBar _volumeBar = new() { PreferredLogicalWidth = 90, AutoSize = true, Maximum = 100 };
     private readonly Button _muteButton;
     private readonly Label _volumeLabel;
@@ -198,8 +200,16 @@ internal sealed class MainForm : Form
             _settings.Save();
         };
 
+        // 분할 막대: 목록 패널 왼쪽 경계를 끌어 너비를 바꾼다. 도킹은 나중에 추가한 컨트롤부터 하므로
+        // 막대를 패널보다 먼저 추가해야 패널 바로 왼쪽에 붙는다.
+        _playlistSplitter = CreatePanelSplitter(_playlistPanel, ratio => _settings.PlaylistPanelRatio = ratio);
+        _imagesSplitter = CreatePanelSplitter(_imagesPanel, ratio => _settings.ImagesPanelRatio = ratio);
+        UpdateSplitterMetrics();
+        UpdatePlaylistWidth();
         Controls.Add(_video);
+        Controls.Add(_playlistSplitter);
         Controls.Add(_playlistPanel);
+        Controls.Add(_imagesSplitter);
         Controls.Add(_imagesPanel);
         Controls.Add(_controlBar);
         Controls.Add(_status);
@@ -231,6 +241,7 @@ internal sealed class MainForm : Form
         base.OnDpiChanged(e);
         // 글꼴 기반 크기(버튼, 시간 레이블, 탐색 막대 높이)를 새 DPI로 다시 측정한다.
         _controlBar.PerformLayout();
+        UpdateSplitterMetrics();
         UpdatePlaylistWidth();
         PerformLayout();
     }
@@ -241,13 +252,44 @@ internal sealed class MainForm : Form
         UpdatePlaylistWidth();
     }
 
-    /// <summary>재생 목록 너비: 창 너비의 45%, 최소 260 / 최대 640(논리 픽셀).</summary>
+    private const int SplitterWidth = 5;     // 분할 막대 두께(논리 픽셀)
+    private const int MinPanelWidth = 200;   // 목록 패널 최소 너비(논리 픽셀)
+    private const int MinViewWidth = 200;    // 왼쪽 보기 영역 최소 너비(논리 픽셀)
+
+    private PanelSplitter CreatePanelSplitter(Control panel, Action<double> saveRatio)
+    {
+        var splitter = new PanelSplitter(panel) { Visible = false };
+        // 패널이 보일 때만 막대도 보인다(레이아웃 전환, 전체 화면).
+        panel.VisibleChanged += (_, _) => splitter.Visible = panel.Visible;
+        splitter.SplitterMoved += () =>
+        {
+            if (ClientSize.Width <= 0) return;
+            saveRatio(Math.Clamp(panel.Width / (double)ClientSize.Width, 0.05, 0.95));
+            _settings.Save();
+        };
+        return splitter;
+    }
+
+    private void UpdateSplitterMetrics()
+    {
+        foreach (PanelSplitter s in new[] { _playlistSplitter, _imagesSplitter })
+        {
+            s.Width = LogicalToDeviceUnits(SplitterWidth);
+            s.MinTargetWidth = LogicalToDeviceUnits(MinPanelWidth);
+            s.MinRemainingWidth = LogicalToDeviceUnits(MinViewWidth);
+        }
+    }
+
+    /// <summary>목록 패널 너비: 저장된 비율(분할 막대로 조절) × 창 너비. 양쪽 최소 너비를 지킨다.</summary>
     private void UpdatePlaylistWidth()
     {
-        int min = LogicalToDeviceUnits(260), max = LogicalToDeviceUnits(640);
-        int width = Math.Clamp((int)(ClientSize.Width * 0.45), Math.Min(min, max), max);
-        if (_playlistPanel.Width != width) _playlistPanel.Width = width;
-        if (_imagesPanel.Width != width) _imagesPanel.Width = width;
+        if (_playlistSplitter == null) return; // 생성자에서 막대를 만들기 전의 Resize
+        int min = LogicalToDeviceUnits(MinPanelWidth);
+        int max = Math.Max(min, ClientSize.Width - LogicalToDeviceUnits(MinViewWidth + SplitterWidth));
+        int Width(double ratio) => Math.Clamp((int)(ClientSize.Width * ratio), min, max);
+        int playlist = Width(_settings.PlaylistPanelRatio), images = Width(_settings.ImagesPanelRatio);
+        if (_playlistPanel.Width != playlist) _playlistPanel.Width = playlist;
+        if (_imagesPanel.Width != images) _imagesPanel.Width = images;
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

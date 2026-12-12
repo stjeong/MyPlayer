@@ -24,6 +24,12 @@ internal sealed class AppSettings
     /// <summary>최근 이미지 목록: Del 키로 항목을 지울 때 실제 파일도 지움(휴지통으로).</summary>
     public bool DeleteImageFiles { get; set; }
 
+    /// <summary>오디오 레이아웃의 재생 목록 너비(창 너비에 대한 비율). 분할 막대로 조절한다.</summary>
+    public double PlaylistPanelRatio { get; set; } = 0.45;
+
+    /// <summary>이미지 레이아웃의 최근 이미지 목록 너비(창 너비에 대한 비율). 분할 막대로 조절한다.</summary>
+    public double ImagesPanelRatio { get; set; } = 0.45;
+
     /// <summary>마지막으로 닫은 창이 보고 있던 레이아웃. 다음 실행 때 이 레이아웃으로 시작한다.</summary>
     public ViewLayout LastLayout { get; set; } = ViewLayout.Video;
 
