@@ -491,6 +491,21 @@ internal sealed class MainForm : Form
     /// </summary>
     private List<string> RecycleFiles(IEnumerable<string> paths)
     {
+        var (gone, failed) = RecycleFilesCore(paths.ToList());
+        ReportRecycleFailures(failed);
+        return gone;
+    }
+
+    private void ReportRecycleFailures(List<string> failed)
+    {
+        if (failed.Count > 0)
+            MessageBox.Show(this, "다음 파일은 지우지 못해 목록에 남겨 두었습니다.\n\n" + string.Join("\n", failed),
+                "파일도 제거", MessageBoxButtons.OK, MessageBoxIcon.Error);
+    }
+
+    /// <summary>휴지통으로 보내기만 한다(UI를 건드리지 않으므로 작업 스레드에서 불러도 된다).</summary>
+    private static (List<string> Gone, List<string> Failed) RecycleFilesCore(IReadOnlyList<string> paths)
+    {
         var gone = new List<string>();
         var failed = new List<string>();
         foreach (string path in paths)
@@ -508,10 +523,24 @@ internal sealed class MainForm : Form
                 failed.Add($"{Path.GetFileName(path)}: {ex.Message}");
             }
         }
-        if (failed.Count > 0)
-            MessageBox.Show(this, "다음 파일은 지우지 못해 목록에 남겨 두었습니다.\n\n" + string.Join("\n", failed),
-                "파일도 제거", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        return gone;
+        return (gone, failed);
+    }
+
+    /// <summary>
+    /// 휴지통으로 보내기를 별도 STA 스레드에서 한다. 셸의 휴지통 처리는 수백 ms 이상 걸릴 수 있어
+    /// UI 스레드에서 하면 그동안 창이 멈춘다. 프로그램을 닫아도 삭제는 끝까지 진행된다(백그라운드 스레드가 아님).
+    /// </summary>
+    private static Task<(List<string> Gone, List<string> Failed)> RecycleFilesAsync(IReadOnlyList<string> paths)
+    {
+        var tcs = new TaskCompletionSource<(List<string>, List<string>)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { tcs.SetResult(RecycleFilesCore(paths)); }
+            catch (Exception ex) { tcs.SetException(ex); }
+        }) { Name = "Recycle" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return tcs.Task;
     }
 
     private void DeleteAudioFiles(List<PlaylistEntry> entries)
@@ -535,15 +564,38 @@ internal sealed class MainForm : Form
     }
 
     /// <param name="confirm">false면 확인 창 없이 지운다(목록의 "파일 삭제"를 켜고 Del로 지울 때).</param>
-    private void DeleteImageFiles(List<RecentImageEntry> entries, bool confirm = true)
+    private async void DeleteImageFiles(List<RecentImageEntry> entries, bool confirm = true)
     {
         if (confirm && !ConfirmDeleteFiles(entries.Select(e => e.Path).ToList())) return;
 
-        var gone = new HashSet<string>(RecycleFiles(entries.Select(e => e.Path)), StringComparer.OrdinalIgnoreCase);
-        // 목록에서 빼면 다음에 선택된 이미지가 보인다(ShowImageAfterRemove).
-        _imagesPanel.RemoveEntries(entries.Where(e => gone.Contains(e.Path)).ToList());
+        // 먼저 목록에서 빼고 다음 이미지를 보여 준 뒤(ShowImageAfterRemove), 실제 삭제는 뒤에서 한다.
+        // 이미지는 메모리로 읽어 두므로 보고 있는 파일도 잠겨 있지 않다.
+        _imagesPanel.RemoveEntries(entries);
         _recentImages.Save();
+
+        List<string> gone, failed;
+        try
+        {
+            (gone, failed) = await RecycleFilesAsync(entries.Select(e => e.Path).ToList());
+        }
+        catch (Exception ex)
+        {
+            gone = new List<string>();
+            failed = new List<string> { ex.Message };
+        }
+        if (IsDisposed) return;
+
+        // 지우지 못한 파일은 목록에 되돌려 놓는다.
+        var goneSet = new HashSet<string>(gone, StringComparer.OrdinalIgnoreCase);
+        List<RecentImageEntry> kept = entries.Where(e => !goneSet.Contains(e.Path)).ToList();
+        if (kept.Count > 0)
+        {
+            foreach (RecentImageEntry e in kept) _recentImages.Touch(e.Path, e.Width, e.Height, e.Size, keepPath: _imagePath);
+            _recentImages.Save();
+            _imagesPanel.RefreshItems();
+        }
         _codecLabel.Text = $"{gone.Count}개 파일을 휴지통으로 이동했습니다.";
+        ReportRecycleFailures(failed);
     }
 
     /// <summary>
