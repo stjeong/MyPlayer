@@ -97,6 +97,9 @@ internal static class Theme
             foreach (Control child in c.Controls) ApplyControl(child, p, dark);
     }
 
+    /// <summary>나중에 만든 메뉴 항목(동적 하위 메뉴 등)에 테마 색을 입힌다.</summary>
+    public static void ApplyItem(ToolStripItem item, bool dark) => ApplyItem(item, Get(dark));
+
     private static void ApplyItem(ToolStripItem item, Palette p)
     {
         item.ForeColor = item.Tag as string == "subtle" ? p.SubtleFore : p.Fore;

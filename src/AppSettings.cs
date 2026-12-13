@@ -33,6 +33,19 @@ internal sealed class AppSettings
     /// <summary>마지막으로 닫은 창이 보고 있던 레이아웃. 다음 실행 때 이 레이아웃으로 시작한다.</summary>
     public ViewLayout LastLayout { get; set; } = ViewLayout.Video;
 
+    /// <summary>최근에 재생한 동영상/음악 파일(가장 최근이 맨 앞). 최대 <see cref="MaxRecentFiles"/>개.</summary>
+    public List<string> RecentFiles { get; set; } = new();
+
+    public const int MaxRecentFiles = 50;
+
+    /// <summary>재생한 파일을 최근 파일 목록 맨 앞에 넣는다(이미 있으면 앞으로 옮김). 저장은 호출한 쪽에서.</summary>
+    public void AddRecentFile(string path)
+    {
+        RecentFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        RecentFiles.Insert(0, path);
+        if (RecentFiles.Count > MaxRecentFiles) RecentFiles.RemoveRange(MaxRecentFiles, RecentFiles.Count - MaxRecentFiles);
+    }
+
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MyPlayer", "settings.json");
 

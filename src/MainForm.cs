@@ -56,6 +56,10 @@ internal sealed class MainForm : Form
     private int _barChildIndex;     // 메인 창으로 되돌릴 때의 자리(도킹 순서)
     private DateTime _barLowerAt;
 
+    // 파일 > Recent Files: 기억은 50개까지, 메뉴에는 실제로 있는 파일만 25개까지
+    private const int RecentFilesShown = 25;
+    private readonly ToolStripMenuItem _recentFilesMenu;
+
     public MainForm(string? fileToOpen)
     {
         SuspendLayout();
@@ -79,7 +83,11 @@ internal sealed class MainForm : Form
             ShortcutKeys = Keys.Control | Keys.N,
         };
         var exitItem = new ToolStripMenuItem("끝내기(&X)", null, (_, _) => Close());
-        fileMenu.DropDownItems.AddRange(new ToolStripItem[] { newWindowItem, openItem, new ToolStripSeparator(), exitItem });
+        _recentFilesMenu = new ToolStripMenuItem("Recent Files");
+        fileMenu.DropDownItems.AddRange(new ToolStripItem[] { newWindowItem, openItem, _recentFilesMenu, new ToolStripSeparator(), exitItem });
+        // 파일 메뉴를 열 때마다 최근 파일 하위 메뉴를 다시 만든다(다른 창에서 재생한 파일, 지워진 파일 반영).
+        fileMenu.DropDownOpening += (_, _) => RebuildRecentFilesMenu();
+        RebuildRecentFilesMenu();
 
         var viewMenu = new ToolStripMenuItem("보기(&V)");
         _darkThemeItem = new ToolStripMenuItem("다크 테마(&D)", null, (_, _) => ToggleDarkTheme())
@@ -343,6 +351,53 @@ internal sealed class MainForm : Form
             OpenFile(dlg.FileName);
     }
 
+    /// <summary>
+    /// 파일 > Recent Files 하위 메뉴를 다시 만든다. 최근 재생한 순서로, 지금 경로에 없는 파일은 빼고 25개까지 보여 준다.
+    /// 없는 파일도 기억 목록(최대 50개)에서는 지우지 않는다(잠시 빠진 USB/네트워크 드라이브의 파일 등).
+    /// </summary>
+    private void RebuildRecentFilesMenu()
+    {
+        foreach (ToolStripItem old in _recentFilesMenu.DropDownItems.Cast<ToolStripItem>().ToList()) old.Dispose();
+        _recentFilesMenu.DropDownItems.Clear();
+
+        List<string> shown = _settings.RecentFiles.Where(FileExistsSafe).Take(RecentFilesShown).ToList();
+        for (int i = 0; i < shown.Count; i++)
+        {
+            string path = shown[i];
+            string name = Path.GetFileName(path).Replace("&", "&&"); // '&'가 단축키 표시로 바뀌지 않게
+            string number = i < 9 ? $"&{i + 1}" : i == 9 ? "1&0" : $"{i + 1}";
+            var item = new ToolStripMenuItem($"{number}  {name}", null, (_, _) => OpenRecentFile(path)) { ToolTipText = path };
+            _recentFilesMenu.DropDownItems.Add(item);
+        }
+        if (shown.Count > 0)
+        {
+            _recentFilesMenu.DropDownItems.Add(new ToolStripSeparator());
+            _recentFilesMenu.DropDownItems.Add(new ToolStripMenuItem("목록 지우기(&C)", null, (_, _) =>
+            {
+                _settings.RecentFiles.Clear();
+                _settings.Save();
+            }));
+        }
+        _recentFilesMenu.Enabled = shown.Count > 0;
+        Theme.ApplyItem(_recentFilesMenu, _settings.DarkTheme);
+    }
+
+    private static bool FileExistsSafe(string path)
+    {
+        try { return File.Exists(path); }
+        catch { return false; }
+    }
+
+    private void OpenRecentFile(string path)
+    {
+        if (!File.Exists(path))
+        {
+            MessageBox.Show(this, $"파일이 없습니다.\n\n{path}", "MyPlayer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        OpenFile(path);
+    }
+
     /// <param name="keepLayout">true면 지금 레이아웃을 유지(음악 자동 다음 곡, 설정 변경 후 다시 열기)</param>
     private bool OpenFile(string path, double startPosition = 0, bool startPaused = false, bool showErrors = true, bool keepLayout = false)
     {
@@ -372,6 +427,8 @@ internal sealed class MainForm : Form
 
         _currentPath = path;
         SetTitle(Path.GetFileName(path));
+        _settings.AddRecentFile(path);
+        _settings.Save();
         _seekBar.Maximum = engine.Duration;
         _seekBar.Value = startPosition;
         if (startPosition > 0) engine.Seek(startPosition);
