@@ -1098,7 +1098,8 @@ internal sealed class MainForm : Form
         {
             switch (keyData)
             {
-                case Keys.F when _engine.HasVideo && _layout == ViewLayout.Video: ToggleFullScreen(); return true;
+                // F/Enter: 동영상 전체 화면 켜기/끄기
+                case Keys.F or Keys.Enter when _engine.HasVideo && _layout == ViewLayout.Video: ToggleFullScreen(); return true;
                 case Keys.Left: SeekRelative(-5); return true;
                 case Keys.Right: SeekRelative(5); return true;
 
@@ -1114,7 +1115,7 @@ internal sealed class MainForm : Form
             }
         }
         // 영상을 닫은 뒤에도 전체 화면에서 빠져나올 수 있도록 엔진과 무관하게 처리
-        if (_fullScreen && keyData is Keys.Escape or Keys.F)
+        if (_fullScreen && (keyData is Keys.Escape or Keys.F || (keyData == Keys.Enter && _layout == ViewLayout.Video)))
         {
             ToggleFullScreen();
             return true;
