@@ -140,6 +140,13 @@ internal sealed class MainForm : Form
         _video.VideoClicked += e => { if (e.Button == MouseButtons.Left) TogglePlayPause(); };
         // 영상이 아닌 화면(오디오 표지 등)은 기존처럼 더블 클릭으로 재생/일시정지.
         _video.MouseDoubleClick += (_, _) => TogglePlayPause();
+        // 비디오 레이아웃의 화면 우클릭(영상이 없을 때도): 오디오 목록의 동영상을 차례로 재생하는 메뉴
+        _videoListItem = new ToolStripMenuItem("오디오 목록 재생", null, (_, _) => ToggleVideoList());
+        _videoMenu = new ContextMenuStrip();
+        _videoMenu.Items.Add(_videoListItem);
+        _videoMenu.Opening += (_, _) => UpdateVideoListItem();
+        _video.VideoClicked += e => ShowVideoMenu(e);
+        _video.MouseClick += (_, e) => ShowVideoMenu(e);
 
         // ── 재생 컨트롤 막대 ───────────────────────────────
         _playButton = new Button { Text = "▶", AutoSize = true, MinimumSize = new Size(40, 0), Enabled = false, Margin = new Padding(6, 4, 2, 4) };
@@ -459,11 +466,13 @@ internal sealed class MainForm : Form
     private bool OpenFile(string path, double startPosition = 0, bool startPaused = false, bool showErrors = true, bool keepLayout = false, bool audioOnly = false)
     {
         if (RecentImages.IsImageFile(path)) return OpenImage(path, showErrors);
+        _videoListMode = false; // 목록 재생은 목록에서 연 직후에 다시 켠다
         CloseMedia();
         Cursor = Cursors.WaitCursor;
         try
         {
             _engine = new MediaEngine(path, _settings.HardwareAcceleration, _video, audioOnly);
+            _volumeEntry = _engine.HasVideo ? null : _playlist.Find(path);
             _engine.Volume = EffectiveVolume;
         }
         catch (Exception ex)
@@ -507,10 +516,11 @@ internal sealed class MainForm : Form
             _video.ShowAudioInfo(engine.CoverArt, title, subtitle.Length > 0 ? subtitle : null);
 
             // 재생 목록에 추가(이미 있으면 태그만 갱신)한다. 목록 표시는 레이아웃 전환에서.
-            _playlist.AddOrUpdate(path, engine.Title, engine.Artist, engine.Duration);
+            _volumeEntry = _playlist.AddOrUpdate(path, engine.Title, engine.Artist, engine.Duration);
             _playlist.Save();
         }
         SetLayout(keepLayout ? _layout : engine.HasVideo ? ViewLayout.Video : ViewLayout.Audio);
+        UpdateVolumeUi();
         UpdateCodecStatus();
         UpdateButtons();
         UpdateTimeline();
@@ -590,19 +600,22 @@ internal sealed class MainForm : Form
     }
 
     /// <summary>
-    /// 오디오 곡이 끝났을 때: 재생 목록의 체크된 곡 중에서 셔플/반복 설정에 따라 다음 곡을 재생한다.
+    /// 곡이 끝났을 때: 재생 목록의 체크된 곡 중에서 셔플/반복 설정에 따라 다음 곡을 재생한다.
+    /// 목록의 동영상 재생 중(<see cref="_videoListMode"/>)이면 목록의 동영상만 골라 영상으로 재생한다.
     /// 다음 곡이 없으면 false(재생 종료). 파일이 없거나 열 수 없는 곡은 건너뛴다.
     /// </summary>
     private bool PlayNextFromPlaylist()
     {
-        if (_engine == null || _engine.HasVideo || _currentPath == null) return false;
-        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (_engine == null || _currentPath == null) return false;
+        bool video = _videoListMode;
+        if (_engine.HasVideo && !video) return false;
         string current = _currentPath;
+        HashSet<string> skip = video ? NonVideoEntries() : new(StringComparer.OrdinalIgnoreCase);
         for (int attempt = 0; attempt < _playlist.Items.Count; attempt++)
         {
             PlaylistEntry? next = _playlist.PickNext(current, _settings.Shuffle, _settings.Repeat, _random, skip);
             if (next == null) return false;
-            if (File.Exists(next.Path) && OpenFile(next.Path, showErrors: false, keepLayout: true, audioOnly: true))
+            if (OpenPlaylistEntry(next.Path, video))
             {
                 _playedBefore.Push(current);
                 return true;
@@ -611,6 +624,84 @@ internal sealed class MainForm : Form
         }
         return false;
     }
+
+    #region 오디오 목록의 동영상 재생
+
+    private readonly ContextMenuStrip _videoMenu;
+    private readonly ToolStripMenuItem _videoListItem;
+
+    /// <summary>오디오 목록의 동영상을 영상으로 차례로 재생하는 중. 다른 파일을 열면 꺼진다.</summary>
+    private bool _videoListMode;
+
+    private void ShowVideoMenu(MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Right || _layout != ViewLayout.Video) return;
+        _videoMenu.Show(Cursor.Position);
+    }
+
+    private static bool IsVideoFile(string path) => VideoExtensions.Contains(Path.GetExtension(path));
+
+    /// <summary>동영상 목록 재생에서 고르지 않을 항목(동영상이 아닌 곡).</summary>
+    private HashSet<string> NonVideoEntries() =>
+        new(_playlist.Items.Where(e => !IsVideoFile(e.Path)).Select(e => e.Path), StringComparer.OrdinalIgnoreCase);
+
+    private void UpdateVideoListItem()
+    {
+        int count = _playlist.Items.Count(e => e.Checked && IsVideoFile(e.Path));
+        var options = new List<string>();
+        if (_settings.Shuffle) options.Add("셔플");
+        if (_settings.Repeat) options.Add("반복");
+        _videoListItem.Text = "오디오 목록 재생" + (options.Count > 0 ? $" ({string.Join(", ", options)})" : "");
+        _videoListItem.Checked = _videoListMode;
+        _videoListItem.Enabled = _videoListMode || count > 0;
+        _videoListItem.ToolTipText = count > 0 ? $"재생 목록에서 체크한 동영상 파일 {count}개" : "재생 목록에 체크한 동영상 파일이 없습니다";
+    }
+
+    /// <summary>목록 재생을 시작한다. 이미 재생 중이면 끈다(지금 영상은 계속 재생하고, 끝나면 멈춘다).</summary>
+    private void ToggleVideoList()
+    {
+        if (_videoListMode)
+        {
+            _videoListMode = false;
+            return;
+        }
+        HashSet<string> skip = NonVideoEntries();
+        if (_settings.Shuffle) _playlist.ResetShuffle();
+        for (int attempt = 0; attempt < _playlist.Items.Count; attempt++)
+        {
+            PlaylistEntry? first = _playlist.PickNext(null, _settings.Shuffle, _settings.Repeat, _random, skip);
+            if (first == null) break;
+            if (OpenPlaylistEntry(first.Path, video: true))
+            {
+                UpdateButtons();
+                return;
+            }
+            skip.Add(first.Path);
+        }
+        MessageBox.Show(this, "재생할 수 있는 동영상이 재생 목록에 없습니다.\n\n재생 목록에서 체크한 동영상 파일만 재생합니다.", "MyPlayer",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    /// <summary>
+    /// 재생 목록의 파일을 연다. video면 영상으로 열고(목록 재생 유지), 영상이 없는 파일이면 실패로 본다.
+    /// 아니면 소리만 연다.
+    /// </summary>
+    private bool OpenPlaylistEntry(string path, bool video)
+    {
+        if (!File.Exists(path)) return false;
+        if (!video) return OpenFile(path, showErrors: false, keepLayout: true, audioOnly: true);
+        if (!OpenFile(path, showErrors: false, keepLayout: true)) return false;
+        if (_engine is not { HasVideo: true })
+        {
+            CloseMedia();
+            _currentPath = null;
+            return false;
+        }
+        _videoListMode = true;
+        return true;
+    }
+
+    #endregion
 
     #region 작업 표시줄 미리 보기 버튼
 
@@ -634,7 +725,7 @@ internal sealed class MainForm : Form
         }
         if (_engine == null) return;
         bool next = command == TaskbarButtons.Command.Next;
-        if (_engine.HasVideo) OpenAdjacentVideo(next ? 1 : -1);
+        if (_engine.HasVideo && !_videoListMode) OpenAdjacentVideo(next ? 1 : -1);
         else if (next) SkipTo(PlayNextFromPlaylist);
         else SkipTo(PlayPreviousFromPlaylist);
     }
@@ -645,9 +736,9 @@ internal sealed class MainForm : Form
         if (_engine == null || _currentPath == null) return;
         string path = _currentPath;
         double position = _engine.Position;
-        bool paused = _engine.IsPaused, audioOnly = _engine.AudioOnly;
-        if (!move() && _engine == null)
-            OpenFile(path, position, paused, showErrors: false, keepLayout: true, audioOnly: audioOnly);
+        bool paused = _engine.IsPaused, audioOnly = _engine.AudioOnly, listMode = _videoListMode;
+        if (!move() && _engine == null && OpenFile(path, position, paused, showErrors: false, keepLayout: true, audioOnly: audioOnly))
+            _videoListMode = listMode;
         UpdateButtons();
     }
 
@@ -656,15 +747,16 @@ internal sealed class MainForm : Form
     {
         if (_currentPath == null) return false;
         string current = _currentPath;
+        bool video = _videoListMode;
         while (_settings.Shuffle && _playedBefore.TryPop(out string? before))
         {
-            if (_playlist.Find(before) != null && File.Exists(before) &&
-                OpenFile(before, showErrors: false, keepLayout: true, audioOnly: true)) return true;
+            if (video && !IsVideoFile(before)) continue;
+            if (_playlist.Find(before) != null && OpenPlaylistEntry(before, video)) return true;
         }
-        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> skip = video ? NonVideoEntries() : new(StringComparer.OrdinalIgnoreCase);
         while (_playlist.PickPrevious(current, _settings.Repeat, skip) is { } entry)
         {
-            if (File.Exists(entry.Path) && OpenFile(entry.Path, showErrors: false, keepLayout: true, audioOnly: true)) return true;
+            if (OpenPlaylistEntry(entry.Path, video)) return true;
             skip.Add(entry.Path);
         }
         return false;
@@ -698,6 +790,8 @@ internal sealed class MainForm : Form
     {
         _engine?.Dispose();
         _engine = null;
+        _volumeEntry = null;
+        UpdateVolumeUi(); // 곡의 볼륨에서 기본 볼륨으로
         _video.EndVideo(); // 영상/표지/이미지 모두 지운다
     }
 
@@ -1199,20 +1293,38 @@ internal sealed class MainForm : Form
 
     private const int VolumeStep = 5;
 
+    /// <summary>재생 중인 재생 목록의 곡. 이 곡의 볼륨은 곡별로 기억한다. 동영상이거나 열린 파일이 없으면 null.</summary>
+    private PlaylistEntry? _volumeEntry;
+
+    /// <summary>지금 볼륨 0~100. 곡을 재생 중이면 그 곡의 볼륨(정한 적이 없으면 기본 볼륨), 아니면 기본 볼륨.</summary>
+    private int CurrentVolume
+    {
+        get => Math.Clamp(_volumeEntry?.Volume ?? _settings.Volume, 0, 100);
+        set
+        {
+            value = Math.Clamp(value, 0, 100);
+            if (_volumeEntry != null) _volumeEntry.Volume = value;
+            else _settings.Volume = value;
+        }
+    }
+
     /// <summary>엔진에 넘길 진폭 배율. 귀에 고르게 들리도록 제곱 곡선을 쓴다.</summary>
-    private float EffectiveVolume => _settings.Muted ? 0f : MathF.Pow(_settings.Volume / 100f, 2);
+    private float EffectiveVolume => _settings.Muted ? 0f : MathF.Pow(CurrentVolume / 100f, 2);
 
     private void SetVolume(int volume, bool save)
     {
-        _settings.Volume = Math.Clamp(volume, 0, 100);
-        if (_settings.Volume > 0) _settings.Muted = false; // 볼륨을 움직이면 음소거 해제
+        CurrentVolume = volume;
+        if (CurrentVolume > 0) _settings.Muted = false; // 볼륨을 움직이면 음소거 해제
         ApplyVolume(save);
     }
+
+    private void StepVolume(int direction) =>
+        SetVolume((_settings.Muted ? 0 : CurrentVolume) + direction * VolumeStep, save: true);
 
     private void ToggleMute()
     {
         _settings.Muted = !_settings.Muted;
-        if (!_settings.Muted && _settings.Volume == 0) _settings.Volume = 50;
+        if (!_settings.Muted && CurrentVolume == 0) CurrentVolume = 50;
         ApplyVolume(save: true);
     }
 
@@ -1220,15 +1332,17 @@ internal sealed class MainForm : Form
     {
         if (_engine != null) _engine.Volume = EffectiveVolume;
         UpdateVolumeUi();
-        if (save) _settings.Save();
+        if (!save) return;
+        _settings.Save();
+        if (_volumeEntry != null) _playlist.Save();
     }
 
     private void UpdateVolumeUi()
     {
-        bool silent = _settings.Muted || _settings.Volume == 0;
+        bool silent = _settings.Muted || CurrentVolume == 0;
         _muteButton.Text = silent ? "" : ""; // Segoe MDL2 Assets: Mute / Volume
-        if (!_volumeBar.IsDragging) _volumeBar.Value = _settings.Muted ? 0 : _settings.Volume;
-        _volumeLabel.Text = _settings.Muted ? "음소거" : $"{_settings.Volume}%";
+        if (!_volumeBar.IsDragging) _volumeBar.Value = _settings.Muted ? 0 : CurrentVolume;
+        _volumeLabel.Text = _settings.Muted ? "음소거" : $"{CurrentVolume}%";
     }
 
     #endregion
@@ -1294,6 +1408,15 @@ internal sealed class MainForm : Form
             return true;
         }
 
+        // Alt+위/아래: 오디오 레이아웃에서 목록에 포커스가 있어도 볼륨 조절
+        if (keyData == (Keys.Alt | Keys.Menu)) _altUsedForVolume = false; // Alt를 새로 누름
+        if (!_menu.Focused && _layout == ViewLayout.Audio && keyData is (Keys.Alt | Keys.Up) or (Keys.Alt | Keys.Down))
+        {
+            _altUsedForVolume = true;
+            StepVolume(keyData == (Keys.Alt | Keys.Up) ? 1 : -1);
+            return true;
+        }
+
         // 오디오 레이아웃에서 재생 목록에 입력 포커스가 있으면 위/아래 화살표는 목록 안의 항목 이동(목록이 직접 처리)
         if (keyData is Keys.Up or Keys.Down && _layout == ViewLayout.Audio && _playlistPanel.ContainsFocus)
             return base.ProcessCmdKey(ref msg, keyData);
@@ -1301,8 +1424,7 @@ internal sealed class MainForm : Form
         // 위/아래 화살표: 볼륨 조절(파일을 열지 않았어도 동작)
         if (!_menu.Focused && keyData is Keys.Up or Keys.Down)
         {
-            int baseVolume = _settings.Muted ? 0 : _settings.Volume;
-            SetVolume(baseVolume + (keyData == Keys.Up ? VolumeStep : -VolumeStep), save: true);
+            StepVolume(keyData == Keys.Up ? 1 : -1);
             return true;
         }
 
@@ -1349,11 +1471,19 @@ internal sealed class MainForm : Form
         (_layout == ViewLayout.Video && _engine is { HasVideo: true }) ||
         (_layout == ViewLayout.Image && _imagePath != null);
 
+    private bool _altUsedForVolume; // 지금 누르고 있는 Alt를 볼륨 조절에 썼는지
+
     protected override void WndProc(ref Message m)
     {
         if (_taskbarButtons.HandleMessage(ref m)) return;
 
-        const int WM_SYSCOMMAND = 0x0112, SC_MAXIMIZE = 0xF030;
+        const int WM_SYSCOMMAND = 0x0112, SC_MAXIMIZE = 0xF030, SC_KEYMENU = 0xF100;
+        // Alt+위/아래로 볼륨을 바꾼 뒤 Alt를 떼면 Windows는 Alt만 누른 것으로 보고 메뉴를 활성화하므로 막는다.
+        if (m.Msg == WM_SYSCOMMAND && (int)(m.WParam.ToInt64() & 0xFFF0) == SC_KEYMENU && m.LParam == 0 && _altUsedForVolume)
+        {
+            _altUsedForVolume = false;
+            return;
+        }
         // 제목 표시줄의 최대화 버튼(시스템 메뉴의 "최대화" 포함): F 키처럼 프레임 없는 전체 화면으로 바꾼다.
         // 전체 화면으로 볼 내용이 없으면(F 키가 동작하지 않는 상태) 보통의 최대화를 한다.
         // 제목 표시줄 더블 클릭(0xF032)이나 화면 위쪽으로 끌어 붙이기는 그대로 보통의 최대화다.
@@ -1838,8 +1968,9 @@ internal sealed class MainForm : Form
         if (changed && _engine != null && _currentPath != null)
         {
             double pos = _engine.Position;
-            bool paused = _engine.IsPaused;
-            OpenFile(_currentPath, pos, paused, keepLayout: true, audioOnly: _engine.AudioOnly);
+            bool paused = _engine.IsPaused, listMode = _videoListMode;
+            if (OpenFile(_currentPath, pos, paused, keepLayout: true, audioOnly: _engine.AudioOnly))
+                _videoListMode = listMode;
         }
     }
 

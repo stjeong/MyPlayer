@@ -14,6 +14,9 @@ internal sealed class PlaylistEntry
     /// <summary>다음 곡 선정(순서/셔플/반복)에 포함할지.</summary>
     public bool Checked { get; set; } = true;
 
+    /// <summary>이 곡을 재생하면서 정한 볼륨 0~100. 정한 적이 없으면 null(기본 볼륨으로 재생).</summary>
+    public int? Volume { get; set; }
+
     [JsonIgnore]
     public string DisplayTitle => Title ?? System.IO.Path.GetFileNameWithoutExtension(Path);
 }
