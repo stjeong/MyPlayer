@@ -28,6 +28,10 @@ FFmpeg 기반의 Windows용 미디어 플레이어입니다. 동영상, 오디�
   - 화면 왼쪽 위에 프레임 정보가 표시됩니다.
   - 해당 프레임 구간의 소리가 짧게 재생됩니다(스크럽 오디오).
   - 키를 누르고 있으면 계속 이동합니다.
+- 컨트롤 막대의 **✂** 버튼으로 구간 삭제 줄을 열어, 동영상의 일부를 지우고 새 파일로 저장할 수 있습니다(원본은 그대로).
+  - 빨간 구간 막대의 양 끝을 끌거나, `[` / `]`로 지금 위치를 구간의 시작/끝으로 정합니다.
+  - **정확하게 저장**: 지정한 구간 그대로 지웁니다. 영상을 다시 인코딩합니다(8비트는 H.264, 10비트는 HEVC). avi, webm, wmv는 mkv로 저장합니다.
+  - **빠르게 저장**: 화질 그대로 복사합니다. 키프레임에서만 이어 붙일 수 있어 실제로 지워지는 구간이 조금 다르며, 저장 전에 그 구간을 보여 줍니다.
 - 프레임 없는 전체 화면(`F`)을 지원합니다. 전체 화면에서 `T`를 누르면 항상 맨 위 고정을 켜고 끕니다.
 
 ### 오디오 (mp3)
@@ -83,6 +87,10 @@ FFmpeg 기반의 Windows용 미디어 플레이어입니다. 동영상, 오디�
     - 설치 폴더에 쓸 수 없으면(Program Files 등) 관리자 권한을 요청합니다.
   - MSIX 설치본: 내려받은 `.msix`를 앱 설치 관리자로 엽니다.
 
+### 작업 표시줄 미리 보기 버튼
+
+작업 표시줄에서 MyPlayer 창의 미리 보기에 **이전**, **재생/일시정지**, **다음** 버튼이 나옵니다. 이전/다음은 음악이면 재생 목록의 곡, 동영상이면 같은 폴더의 동영상(이름순)으로 이동합니다.
+
 ### 탐색기 연결 프로그램 자동 등록
 
 MyPlayer는 실행할 때마다 탐색기 우클릭 메뉴의 **연결 프로그램(Open with)** 목록에 등록돼 있는지 확인하고, 등록돼 있지 않으면 등록합니다. 위의 동영상, 오디오, 이미지 확장자가 모두 대상이고, 등록은 HKCU에만 하므로 관리자 권한이 필요 없습니다.
@@ -95,6 +103,7 @@ MyPlayer는 실행할 때마다 탐색기 우클릭 메뉴의 **연결 프로그
 | `↑` / `↓` | 볼륨 | 볼륨 (목록에 포커스가 있으면 항목 이동) | 목록의 이전/다음 이미지 |
 | `←` / `→` | 5초 뒤로/앞으로 | 5초 뒤로/앞으로 | 같은 폴더의 이전/다음 이미지 |
 | `Ctrl+.` / `Ctrl+,` | 다음/이전 프레임 (일시정지 중) | — | — |
+| `[` / `]` | 지금 위치를 삭제 구간의 시작/끝으로 (구간 삭제 줄을 열었을 때) | — | — |
 | `F` | 전체 화면 | — | 전체 화면 |
 | `Del` | — | 목록에서 제거 | 목록에서 제거 |
 | `Ctrl+Del` | — | 파일을 휴지통으로 | 파일을 휴지통으로 |
@@ -186,11 +195,12 @@ src/
   Updater.cs             최신 버전 확인, 내려받기, 설치
   DownloadProgressForm.cs 내려받기 진행 창
   ShellRegistration.cs   탐색기 연결 프로그램 등록
+  TaskbarButtons.cs      작업 표시줄 미리 보기의 이전/재생/다음 버튼
   StartupRegistration.cs 윈도우 시작 시 자동 실행 등록
   AppSettings.cs, Playlist.cs, RecentImages.cs   저장 데이터
   Theme.cs               라이트/다크 테마
   WaveOutPlayer.cs       오디오 출력
-  Controls/              VideoView, SeekBar, PlaylistPanel, RecentImagesPanel
-  Playback/              MediaEngine (디코딩·동기화), MasterClock, PacketQueue, MediaProbe, ScrubAudio
+  Controls/              VideoView, SeekBar, RangeBar, PlaylistPanel, RecentImagesPanel
+  Playback/              MediaEngine (디코딩·동기화), MasterClock, PacketQueue, MediaProbe, ScrubAudio, VideoCutter (구간 삭제 저장)
   Rendering/             D3DRenderer (Direct3D 11 영상 출력)
 ```

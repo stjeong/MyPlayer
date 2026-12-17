@@ -66,6 +66,11 @@ internal static class Theme
                 sb.ThumbColor = p.Accent;
                 sb.Invalidate();
                 break;
+            case RangeBar rb:
+                rb.BackColor = p.Back;
+                rb.TrackColor = p.Track;
+                rb.Invalidate();
+                break;
             case Button b:
                 b.FlatStyle = FlatStyle.Flat;
                 b.BackColor = p.Surface;

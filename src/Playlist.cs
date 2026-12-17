@@ -88,6 +88,19 @@ internal sealed class Playlist
         }
     }
 
+    /// <summary>목록 순서에서 현재 곡 앞의 체크된 곡. 처음까지 없으면 반복일 때 끝에서부터. 없으면 null.</summary>
+    public PlaylistEntry? PickPrevious(string currentPath, bool repeat, ISet<string> skip)
+    {
+        bool Usable(PlaylistEntry e) => e.Checked && !skip.Contains(e.Path);
+        int index = Items.FindIndex(e => string.Equals(e.Path, currentPath, StringComparison.OrdinalIgnoreCase));
+        for (int i = index - 1; i >= 0; i--)
+            if (Usable(Items[i])) return Items[i];
+        if (!repeat) return null;
+        for (int i = Items.Count - 1; i > index; i--)
+            if (Usable(Items[i])) return Items[i];
+        return null;
+    }
+
     /// <summary>셔플 순서를 새로 시작한다(셔플을 켜거나 목록을 크게 바꿨을 때).</summary>
     public void ResetShuffle() => _shufflePlayed.Clear();
 

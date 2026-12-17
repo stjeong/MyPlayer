@@ -876,13 +876,17 @@ internal sealed unsafe class MediaEngine : IDisposable
         byte[] buffer = new byte[64 * 1024];
         AVRational tb = _format->streams[_audioIndex]->time_base;
         WaveOutPlayer output = _audioOut!;
-        Func<bool> cancel = () => _abort;
+        // 일시정지 중에는 출력 버퍼가 비지 않으므로, 탐색이 들어오면 기다리지 말고 이전 위치의 소리를 버린다.
+        // (그러지 않으면 탐색을 처리하지 못해 재생 위치가 이전 값에 머문다)
+        int serial = _serial;
+        Func<bool> cancel = () => _abort || serial != _serial;
         double skipUntil = double.NegativeInfinity;
 
         try
         {
             while (!_abort && _audioQueue.Take(out QueueItem item))
             {
+                serial = item.Serial;
                 if (item.Kind == PacketKind.Flush)
                 {
                     ffmpeg.avcodec_flush_buffers(_audioCtx);

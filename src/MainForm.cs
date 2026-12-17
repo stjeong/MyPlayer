@@ -15,6 +15,18 @@ internal sealed class MainForm : Form
     private readonly Button _playButton;
     private readonly Button _stopButton;
     private readonly SeekBar _seekBar = new();
+
+    // 구간 삭제 줄(비디오 레이아웃에서 ✂ 버튼으로 켜고 끈다)
+    private readonly Button _cutButton;
+    private readonly Button _cutStartButton;
+    private readonly Button _cutEndButton;
+    private readonly RangeBar _cutBar = new();
+    private readonly Label _cutLabel;
+    private readonly Button _cutSaveButton;
+    private bool _cutMode;
+    private string? _cutPath;      // 구간을 지정하고 있는 파일
+    private long _cutPreviewTicks; // 손잡이를 끄는 동안 마지막으로 화면을 옮긴 시각
+
     private readonly Playlist _playlist = PlayerContext.Playlist;
     private readonly PlaylistPanel _playlistPanel = new() { Dock = DockStyle.Right, Visible = false };
     private readonly Random _random = new();
@@ -30,6 +42,10 @@ internal sealed class MainForm : Form
     private readonly ToolStripStatusLabel _codecLabel;
     private readonly ToolStripStatusLabel _infoLabel;
     private readonly System.Windows.Forms.Timer _uiTimer = new() { Interval = 200 };
+
+    // 작업 표시줄 미리 보기의 이전/재생/다음 버튼
+    private readonly TaskbarButtons _taskbarButtons;
+    private readonly Stack<string> _playedBefore = new(); // 셔플에서 "이전"으로 돌아갈 곡들
 
     private MediaEngine? _engine;
     private string? _currentPath;          // 재생 중인 동영상/음악 파일
@@ -62,6 +78,8 @@ internal sealed class MainForm : Form
 
     public MainForm(string? fileToOpen)
     {
+        _taskbarButtons = new TaskbarButtons(this);
+        _taskbarButtons.Clicked += OnTaskbarButton;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -163,8 +181,8 @@ internal sealed class MainForm : Form
             Dock = DockStyle.Bottom,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 7,
-            RowCount = 1,
+            ColumnCount = 8,
+            RowCount = 2,
             Padding = new Padding(0, 2, 0, 2),
         };
         _controlBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -174,6 +192,8 @@ internal sealed class MainForm : Form
         _controlBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _controlBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _controlBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _controlBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _controlBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _controlBar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _controlBar.Controls.Add(_playButton, 0, 0);
         _controlBar.Controls.Add(_stopButton, 1, 0);
@@ -182,6 +202,40 @@ internal sealed class MainForm : Form
         _controlBar.Controls.Add(_muteButton, 4, 0);
         _controlBar.Controls.Add(_volumeBar, 5, 0);
         _controlBar.Controls.Add(_volumeLabel, 6, 0);
+
+        // 구간 삭제: 둘째 줄. 구간 막대는 탐색 막대 바로 아래(같은 열)에 둔다.
+        var cutTips = new ToolTip();
+        _cutButton = new Button { Text = "✂", AutoSize = true, MinimumSize = new Size(40, 0), Margin = new Padding(0, 4, 6, 4), Visible = false, TabStop = false };
+        _cutButton.Click += (_, _) => SetCutMode(!_cutMode);
+        cutTips.SetToolTip(_cutButton, "구간 삭제");
+        _cutStartButton = new Button { Text = "[", AutoSize = true, MinimumSize = new Size(40, 0), Margin = new Padding(6, 2, 2, 4), Visible = false, TabStop = false };
+        _cutStartButton.Click += (_, _) => SetCutEdge(start: true);
+        cutTips.SetToolTip(_cutStartButton, "지금 위치를 삭제 구간의 시작으로 ([ 키)");
+        _cutEndButton = new Button { Text = "]", AutoSize = true, MinimumSize = new Size(40, 0), Margin = new Padding(2, 2, 4, 4), Visible = false, TabStop = false };
+        _cutEndButton.Click += (_, _) => SetCutEdge(start: false);
+        cutTips.SetToolTip(_cutEndButton, "지금 위치를 삭제 구간의 끝으로 (] 키)");
+        _cutBar.Dock = DockStyle.Fill;
+        _cutBar.Margin = new Padding(2, 2, 2, 4);
+        _cutBar.Visible = false;
+        _cutBar.RangeChanged += UpdateCutLabel;
+        _cutBar.HandleMoved += PreviewCutEdge;
+        _cutLabel = new Label
+        {
+            AutoSize = true,
+            Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Margin = new Padding(4, 2, 8, 4),
+            Visible = false,
+        };
+        _cutSaveButton = new Button { Text = "구간 삭제 후 저장...", AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(4, 2, 6, 4), Visible = false, TabStop = false };
+        _cutSaveButton.Click += async (_, _) => await SaveWithoutCutAsync();
+        _controlBar.Controls.Add(_cutButton, 7, 0);
+        _controlBar.Controls.Add(_cutStartButton, 0, 1);
+        _controlBar.Controls.Add(_cutEndButton, 1, 1);
+        _controlBar.Controls.Add(_cutBar, 2, 1);
+        _controlBar.Controls.Add(_cutLabel, 3, 1);
+        _controlBar.Controls.Add(_cutSaveButton, 4, 1);
+        _controlBar.SetColumnSpan(_cutSaveButton, 4);
         UpdateVolumeUi();
 
         // ── 상태바: 사용 중인 코덱 표시 ───────────────────────
@@ -265,6 +319,7 @@ internal sealed class MainForm : Form
         base.OnDpiChanged(e);
         // 글꼴 기반 크기(버튼, 시간 레이블, 탐색 막대 높이)를 새 DPI로 다시 측정한다.
         _controlBar.PerformLayout();
+        _taskbarButtons.RefreshIcons();
         UpdateSplitterMetrics();
         UpdatePlaylistWidth();
         PerformLayout();
@@ -319,6 +374,7 @@ internal sealed class MainForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _uiTimer.Stop();
+        _taskbarButtons.Dispose();
         _exitButtonTimer?.Dispose();
         _exitButton?.Dispose();
         UnfloatControlBar(); // 막대를 메인 창으로 되돌려 함께 정리되게 한다
@@ -432,6 +488,12 @@ internal sealed class MainForm : Form
         _settings.Save();
         _seekBar.Maximum = engine.Duration;
         _seekBar.Value = startPosition;
+        // 다른 파일의 구간은 의미가 없으므로 닫는다(설정을 바꿔 같은 파일을 다시 열 때는 유지).
+        if (!string.Equals(path, _cutPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _cutMode = false;
+            _cutPath = null;
+        }
         if (startPosition > 0) engine.Seek(startPosition);
         if (startPaused) engine.Pause();
 
@@ -459,6 +521,9 @@ internal sealed class MainForm : Form
     private static readonly HashSet<string> PlaylistExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma",
           ".mp4", ".m4v", ".mov", ".mkv", ".avi", ".webm", ".wmv", ".ts" };
+
+    private static readonly HashSet<string> VideoExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".mp4", ".m4v", ".mov", ".mkv", ".avi", ".webm", ".wmv", ".ts" };
 
     /// <summary>
     /// 재생 목록 영역에 끌어다 놓은 파일/폴더를 재생하지 않고 목록 끝에 추가한다.
@@ -537,11 +602,97 @@ internal sealed class MainForm : Form
         {
             PlaylistEntry? next = _playlist.PickNext(current, _settings.Shuffle, _settings.Repeat, _random, skip);
             if (next == null) return false;
-            if (File.Exists(next.Path) && OpenFile(next.Path, showErrors: false, keepLayout: true, audioOnly: true)) return true;
+            if (File.Exists(next.Path) && OpenFile(next.Path, showErrors: false, keepLayout: true, audioOnly: true))
+            {
+                _playedBefore.Push(current);
+                return true;
+            }
             skip.Add(next.Path);
         }
         return false;
     }
+
+    #region 작업 표시줄 미리 보기 버튼
+
+    private void UpdateTaskbarButtons()
+    {
+        bool has = _engine != null;
+        // 오디오 레이아웃에서는 열린 곡이 없어도 재생 버튼으로 목록의 곡을 시작할 수 있다(Space 키와 같음).
+        bool canStart = _layout == ViewLayout.Audio && _playlist.Items.Count > 0;
+        _taskbarButtons.Update(new TaskbarButtons.State(
+            CanPrevious: has, CanPlayPause: has || canStart, CanNext: has,
+            Playing: has && !_engine!.IsPaused && !_engine.IsEnded));
+    }
+
+    private void OnTaskbarButton(TaskbarButtons.Command command)
+    {
+        if (command == TaskbarButtons.Command.PlayPause)
+        {
+            if (_engine != null) TogglePlayPause();
+            else if (_layout == ViewLayout.Audio) HandleSpaceKey();
+            return;
+        }
+        if (_engine == null) return;
+        bool next = command == TaskbarButtons.Command.Next;
+        if (_engine.HasVideo) OpenAdjacentVideo(next ? 1 : -1);
+        else if (next) SkipTo(PlayNextFromPlaylist);
+        else SkipTo(PlayPreviousFromPlaylist);
+    }
+
+    /// <summary>다른 파일로 넘어가 본다. 열 수 있는 파일이 하나도 없어 지금 파일만 닫혔으면 보던 위치에서 다시 연다.</summary>
+    private void SkipTo(Func<bool> move)
+    {
+        if (_engine == null || _currentPath == null) return;
+        string path = _currentPath;
+        double position = _engine.Position;
+        bool paused = _engine.IsPaused, audioOnly = _engine.AudioOnly;
+        if (!move() && _engine == null)
+            OpenFile(path, position, paused, showErrors: false, keepLayout: true, audioOnly: audioOnly);
+        UpdateButtons();
+    }
+
+    /// <summary>이전 곡: 셔플이면 방금 전에 재생한 곡, 아니면(또는 기록이 없으면) 목록에서 앞의 곡.</summary>
+    private bool PlayPreviousFromPlaylist()
+    {
+        if (_currentPath == null) return false;
+        string current = _currentPath;
+        while (_settings.Shuffle && _playedBefore.TryPop(out string? before))
+        {
+            if (_playlist.Find(before) != null && File.Exists(before) &&
+                OpenFile(before, showErrors: false, keepLayout: true, audioOnly: true)) return true;
+        }
+        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (_playlist.PickPrevious(current, _settings.Repeat, skip) is { } entry)
+        {
+            if (File.Exists(entry.Path) && OpenFile(entry.Path, showErrors: false, keepLayout: true, audioOnly: true)) return true;
+            skip.Add(entry.Path);
+        }
+        return false;
+    }
+
+    /// <summary>같은 폴더의 이전(-1)/다음(+1) 동영상을 이름순(탐색기와 같은 자연 정렬)으로 연다. 폴더 끝에서는 그대로 둔다.</summary>
+    private void OpenAdjacentVideo(int step) => SkipTo(() =>
+    {
+        string current = Path.GetFullPath(_currentPath!);
+        List<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(Path.GetDirectoryName(current)!)
+                .Where(f => VideoExtensions.Contains(Path.GetExtension(f))).ToList();
+        }
+        catch
+        {
+            return false; // 폴더가 없어졌거나 접근할 수 없음
+        }
+        if (!files.Contains(current, StringComparer.OrdinalIgnoreCase)) files.Add(current);
+        files.Sort(RecentImages.CompareFileNames);
+        int index = files.FindIndex(f => string.Equals(f, current, StringComparison.OrdinalIgnoreCase));
+        for (int i = index + step; i >= 0 && i < files.Count; i += step)
+            if (OpenFile(files[i], showErrors: false, keepLayout: true)) return true;
+        return false;
+    });
+
+    #endregion
 
     private void CloseMedia()
     {
@@ -721,9 +872,11 @@ internal sealed class MainForm : Form
         _playlistPanel.Visible = layout == ViewLayout.Audio && !_fullScreen;
         _imagesPanel.Visible = layout == ViewLayout.Image && !_fullScreen;
         _controlBar.Visible = _barFloating || (layout != ViewLayout.Image && !_fullScreen);
+        UpdateCutUi();
         ResumeLayout(true);
 
         foreach (var (l, item) in _layoutItems) item.Checked = l == layout;
+        UpdateTaskbarButtons();
 
         // 제목/상태바는 지금 보이는 레이아웃의 내용 기준
         if (layout == ViewLayout.Image)
@@ -1159,6 +1312,9 @@ internal sealed class MainForm : Form
             {
                 // F/Enter: 동영상 전체 화면 켜기/끄기
                 case Keys.F or Keys.Enter when _engine.HasVideo && _layout == ViewLayout.Video: ToggleFullScreen(); return true;
+                // [ / ]: 구간 삭제를 켰을 때 지금 위치를 구간의 시작/끝으로
+                case Keys.OemOpenBrackets when CutVisible: SetCutEdge(start: true); return true;
+                case Keys.OemCloseBrackets when CutVisible: SetCutEdge(start: false); return true;
                 case Keys.Left: SeekRelative(-5); return true;
                 case Keys.Right: SeekRelative(5); return true;
 
@@ -1195,6 +1351,8 @@ internal sealed class MainForm : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (_taskbarButtons.HandleMessage(ref m)) return;
+
         const int WM_SYSCOMMAND = 0x0112, SC_MAXIMIZE = 0xF030;
         // 제목 표시줄의 최대화 버튼(시스템 메뉴의 "최대화" 포함): F 키처럼 프레임 없는 전체 화면으로 바꾼다.
         // 전체 화면으로 볼 내용이 없으면(F 키가 동작하지 않는 상태) 보통의 최대화를 한다.
@@ -1250,6 +1408,161 @@ internal sealed class MainForm : Form
         ResumeLayout(true);
         Activate();
     }
+
+    #region 구간 삭제
+
+    private bool CanCut => _layout == ViewLayout.Video && _engine is { HasVideo: true, Duration: > 0 };
+    private bool CutVisible => _cutMode && CanCut;
+
+    private void SetCutMode(bool on)
+    {
+        if (on && _engine != null && _cutPath == null)
+        {
+            // 처음에는 지금 위치부터 전체의 10%(끝에 가까우면 그만큼 앞에서부터)
+            double length = _engine.Duration * 0.1;
+            double start = Math.Min(_engine.Position, _engine.Duration - length);
+            _cutPath = _currentPath;
+            _cutBar.SetRange(_engine.Duration, start, start + length);
+        }
+        _cutMode = on;
+        UpdateCutUi();
+        // 전체 화면에서 올라와 있는 막대는 바뀐 높이에 맞춘다.
+        if (_barFloating && _barHost is { Raised: true })
+            _barHost.Raise(this, Bounds, _controlBar.GetPreferredSize(new Size(Bounds.Width, 0)).Height);
+    }
+
+    private void UpdateCutUi()
+    {
+        bool show = CutVisible;
+        _controlBar.SuspendLayout();
+        _cutButton.Visible = CanCut;
+        foreach (Control c in new Control[] { _cutStartButton, _cutEndButton, _cutBar, _cutLabel, _cutSaveButton }) c.Visible = show;
+        _controlBar.ResumeLayout(true);
+    }
+
+    private static string FormatCutTime(double seconds)
+    {
+        var t = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss\.f") : t.ToString(@"mm\:ss\.f");
+    }
+
+    private void UpdateCutLabel()
+    {
+        _cutLabel.Text = $"{FormatCutTime(_cutBar.Start)} ~ {FormatCutTime(_cutBar.End)}";
+        _cutSaveButton.Enabled = _cutBar.End - _cutBar.Start > 0.01;
+    }
+
+    /// <summary>지금 재생 위치를 구간의 시작/끝으로. 반대쪽을 넘어가면 반대쪽도 같은 위치로 옮긴다.</summary>
+    private void SetCutEdge(bool start)
+    {
+        if (_engine == null || !CutVisible) return;
+        double pos = _engine.IsEnded ? _engine.Duration : _engine.Position;
+        if (start) _cutBar.SetRange(_engine.Duration, pos, Math.Max(pos, _cutBar.End));
+        else _cutBar.SetRange(_engine.Duration, Math.Min(pos, _cutBar.Start), pos);
+    }
+
+    /// <summary>손잡이를 끄는 동안 그 위치의 화면을 보여 준다(재생 중이면 일시정지).</summary>
+    private void PreviewCutEdge(double position, bool done)
+    {
+        if (_engine == null) return;
+        if (!_engine.IsPaused)
+        {
+            _engine.Pause();
+            UpdateButtons();
+        }
+        // 끄는 동안 탐색을 너무 자주 하면 화면이 나오기 전에 다음 탐색이 덮으므로 간격을 둔다.
+        long now = Environment.TickCount64;
+        if (!done && now - _cutPreviewTicks < 150) return;
+        _cutPreviewTicks = now;
+        _engine.Seek(position);
+        _seekBar.Value = position;
+    }
+
+    /// <summary>지정한 구간을 뺀 나머지를 새 파일로 저장한다. 원본 파일은 바꾸지 않는다.</summary>
+    private async Task SaveWithoutCutAsync()
+    {
+        if (_engine == null || _currentPath == null || !CutVisible) return;
+        string input = _currentPath;
+        double from = _cutBar.Start, to = _cutBar.End, duration = _engine.Duration;
+        if (from <= 0.01 && to >= duration - 0.01)
+        {
+            MessageBox.Show(this, "구간이 동영상 전체입니다. 남길 부분이 있도록 구간을 줄여 주세요.", "구간 삭제",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        _engine.Pause();
+        UpdateButtons();
+
+        // 빠른 저장은 키프레임에서만 이어 붙일 수 있으므로, 실제로 지워질 구간을 먼저 알아내 보여 준다.
+        VideoCutter.Cut? fast = null;
+        _cutSaveButton.Enabled = false;
+        try { fast = await Task.Run(() => VideoCutter.FindFastCut(input, from, to)); }
+        catch { /* 빠른 저장만 못 쓴다 */ }
+        if (IsDisposed) return;
+        UpdateCutLabel(); // 버튼을 다시 켠다
+        if (!string.Equals(input, _currentPath, StringComparison.OrdinalIgnoreCase)) return;
+
+        var exactButton = new TaskDialogCommandLinkButton("정확하게 저장",
+            "지정한 구간 그대로 지웁니다. 영상을 다시 인코딩하므로 시간이 걸립니다.");
+        var fastButton = new TaskDialogCommandLinkButton("빠르게 저장 (화질 그대로)", fast == null
+            ? "이어 붙일 수 있는 위치(키프레임)가 없어 쓸 수 없습니다."
+            : "다시 인코딩하지 않습니다. 실제로 지워지는 구간: "
+              + $"{FormatCutTime(fast.RemoveFrom)} ~ {FormatCutTime(Math.Min(fast.ResumeAt, duration))}") { Enabled = fast != null };
+        TaskDialogButton choice = TaskDialog.ShowDialog(this, new TaskDialogPage
+        {
+            Caption = "구간 삭제",
+            Heading = $"{FormatCutTime(from)} ~ {FormatCutTime(to)} 구간을 지우고 저장합니다.",
+            Text = "새 파일로 저장하며 원본 파일은 바뀌지 않습니다.",
+            Buttons = { exactButton, fastButton, TaskDialogButton.Cancel },
+            AllowCancel = true,
+        });
+        if (choice != exactButton && choice != fastButton) return;
+        bool exact = choice == exactButton;
+
+        // 다시 인코딩한 영상(H.264/HEVC)을 담기 어려운 형식은 mkv로 저장한다.
+        string ext = Path.GetExtension(input).ToLowerInvariant();
+        if (exact && ext is not (".mp4" or ".m4v" or ".mov" or ".mkv" or ".ts")) ext = ".mkv";
+        using var dlg = new SaveFileDialog
+        {
+            Title = "구간을 삭제한 동영상 저장",
+            InitialDirectory = Path.GetDirectoryName(input),
+            FileName = Path.GetFileNameWithoutExtension(input) + "_cut" + ext,
+            Filter = $"동영상 (*{ext})|*{ext}",
+            DefaultExt = ext.TrimStart('.'),
+            AddExtension = true,
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        string output = dlg.FileName;
+        if (!string.Equals(Path.GetExtension(output), ext, StringComparison.OrdinalIgnoreCase))
+        {
+            // 저장 형식은 확장자로 정해진다.
+            MessageBox.Show(this, $"이 동영상은 {ext} 형식으로만 저장할 수 있습니다.", "구간 삭제",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        if (string.Equals(Path.GetFullPath(output), Path.GetFullPath(input), StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show(this, "원본 파일에는 덮어쓸 수 없습니다. 다른 이름으로 저장해 주세요.", "구간 삭제",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        VideoCutter.Cut cut = exact ? new VideoCutter.Cut(from, to >= duration - 0.01 ? double.PositiveInfinity : to) : fast!;
+        using (var progress = new DownloadProgressForm("구간 삭제", $"저장하는 중: {Path.GetFileName(output)}", 1000,
+            (p, cancel) => Task.Run(() => VideoCutter.Save(input, output, cut, exact, p, cancel), cancel),
+            _settings.DarkTheme, done => $"{done / 10.0:0.0}%"))
+        {
+            DialogResult result = progress.ShowDialog(this);
+            if (result == DialogResult.Abort)
+                MessageBox.Show(this, $"저장하지 못했습니다.\n\n{progress.ErrorMessage}", "구간 삭제", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (result != DialogResult.OK) return;
+        }
+        if (MessageBox.Show(this, $"저장했습니다.\n\n{output}\n\n지금 열까요?", "구간 삭제",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+            OpenFile(output);
+    }
+
+    #endregion
 
     #region 전체 화면 해제 버튼
 
@@ -1367,6 +1680,7 @@ internal sealed class MainForm : Form
         _playButton.Enabled = has;
         _stopButton.Enabled = has;
         _playButton.Text = has && !_engine!.IsPaused && !_engine.IsEnded ? "❚❚" : "▶";
+        UpdateTaskbarButtons();
     }
 
     private void UpdateTimeline()

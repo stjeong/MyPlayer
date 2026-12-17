@@ -1,7 +1,7 @@
 namespace MyPlayer;
 
 /// <summary>
-/// 내려받는 동안 진행률을 보여 주는 창(FFmpeg 첫 내려받기, 최신 버전 업데이트).
+/// 오래 걸리는 작업의 진행률을 보여 주는 창(FFmpeg 첫 내려받기, 최신 버전 업데이트, 동영상 구간 삭제 저장).
 /// 끝나면 DialogResult.OK, 취소하면 Cancel, 실패하면 Abort(ErrorMessage에 이유)로 닫힌다.
 /// </summary>
 internal sealed class DownloadProgressForm : Form
@@ -14,6 +14,7 @@ internal sealed class DownloadProgressForm : Form
     private readonly long _totalBytes;
     private readonly Func<IProgress<long>, CancellationToken, Task> _work;
     private readonly bool _dark;
+    private readonly Func<long, string>? _statusText;
     private bool _finished;
 
     public string? ErrorMessage { get; private set; }
@@ -22,12 +23,14 @@ internal sealed class DownloadProgressForm : Form
     /// <param name="intro">진행 막대 위의 설명</param>
     /// <param name="totalBytes">전체 크기(모르면 0)</param>
     /// <param name="work">내려받기 작업. 지금까지 받은 바이트 수를 progress로 알린다.</param>
+    /// <param name="statusText">진행 상태 문구(없으면 받은 크기를 MB로 표시)</param>
     public DownloadProgressForm(string title, string intro, long totalBytes,
-        Func<IProgress<long>, CancellationToken, Task> work, bool dark)
+        Func<IProgress<long>, CancellationToken, Task> work, bool dark, Func<long, string>? statusText = null)
     {
         _totalBytes = totalBytes;
         _work = work;
         _dark = dark;
+        _statusText = statusText;
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -50,7 +53,7 @@ internal sealed class DownloadProgressForm : Form
             Dock = DockStyle.Fill,
         };
         var introLabel = new Label { AutoSize = true, Text = intro, Margin = new Padding(0, 0, 0, 8) };
-        _status = new Label { AutoSize = true, Text = "연결 중...", Margin = new Padding(0, 0, 0, 4) };
+        _status = new Label { AutoSize = true, Text = statusText?.Invoke(0) ?? "연결 중...", Margin = new Padding(0, 0, 0, 4) };
         _bar = new ProgressBar
         {
             Maximum = 1000,
@@ -96,10 +99,11 @@ internal sealed class DownloadProgressForm : Form
         base.OnShown(e);
         var progress = new Progress<long>(done =>
         {
+            if (_finished || _cancel.IsCancellationRequested) return; // "취소하는 중..." 유지
             if (_totalBytes > 0)
             {
                 _bar.Value = (int)Math.Clamp(done * 1000 / _totalBytes, 0, 1000);
-                _status.Text = $"{done / 1048576.0:0.0} MB / {_totalBytes / 1048576.0:0.0} MB";
+                _status.Text = _statusText?.Invoke(done) ?? $"{done / 1048576.0:0.0} MB / {_totalBytes / 1048576.0:0.0} MB";
             }
             else
             {
