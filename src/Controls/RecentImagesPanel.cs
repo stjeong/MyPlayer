@@ -91,10 +91,14 @@ internal sealed class RecentImagesPanel : Panel
         var removeItem = new ToolStripMenuItem("목록에서 제거", null, (_, _) => RemoveEntries(SelectedEntries));
         var deleteFileItem = new ToolStripMenuItem("파일도 제거", null, (_, _) => RequestDeleteFiles());
         var copyPathItem = new ToolStripMenuItem("Copy as path", null, (_, _) => CopySelectedPaths());
-        menu.Items.AddRange(new ToolStripItem[] { openItem, removeItem, deleteFileItem, new ToolStripSeparator(), copyPathItem });
+        var openFolderItem = new ToolStripMenuItem("Open Containing Folder", null, (_, _) =>
+        {
+            if (SelectedEntry is { } entry) FolderOpener.OpenContainingFolder(this, entry.Path);
+        });
+        menu.Items.AddRange(new ToolStripItem[] { openItem, removeItem, deleteFileItem, new ToolStripSeparator(), copyPathItem, openFolderItem });
         menu.Opening += (_, _) =>
         {
-            openItem.Enabled = removeItem.Enabled = deleteFileItem.Enabled = copyPathItem.Enabled = _list.SelectedItems.Count > 0;
+            openItem.Enabled = removeItem.Enabled = deleteFileItem.Enabled = copyPathItem.Enabled = openFolderItem.Enabled = _list.SelectedItems.Count > 0;
             // Del 키가 지금 무엇을 하는지에 맞춰 단축키 표시를 바꾼다.
             removeItem.ShortcutKeyDisplayString = _deleteFiles.Checked ? "" : "Del";
             deleteFileItem.ShortcutKeyDisplayString = _deleteFiles.Checked ? "Del" : "Ctrl+Del";

@@ -66,6 +66,13 @@ internal static class Theme
                 sb.ThumbColor = p.Accent;
                 sb.Invalidate();
                 break;
+            case ProgressBar pb when dark:
+                // 비주얼 스타일의 진행 막대는 색을 바꿀 수 없어, 다크에서는 스타일을 끄고 테마 색으로 그린다.
+                pb.BackColor = p.Track;
+                pb.ForeColor = p.Accent;
+                if (pb.IsHandleCreated) SetWindowTheme(pb.Handle, "", "");
+                else pb.HandleCreated += (_, _) => SetWindowTheme(pb.Handle, "", "");
+                break;
             case RangeBar rb:
                 rb.BackColor = p.Back;
                 rb.TrackColor = p.Track;
@@ -114,6 +121,9 @@ internal static class Theme
             foreach (ToolStripItem child in mi.DropDownItems) ApplyItem(child, p);
         }
     }
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hwnd, string subAppName, string subIdList);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);

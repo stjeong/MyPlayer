@@ -1830,7 +1830,7 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "최신 버전을 확인하지 못했습니다.\n\n" + ex.Message, "MyPlayer 업데이트",
+            ThemedMessageBox.Show(this, _settings.DarkTheme, "최신 버전을 확인하지 못했습니다.\n\n" + ex.Message, "MyPlayer 업데이트",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -1841,7 +1841,7 @@ internal sealed class MainForm : Form
 
         if (latest.Version <= Updater.CurrentVersion)
         {
-            MessageBox.Show(this, $"최신 버전을 사용하고 있습니다.\n\n현재 버전: {AppVersion}\nGitHub 최신 버전: {latest.Version}",
+            ThemedMessageBox.Show(this, _settings.DarkTheme, $"최신 버전을 사용하고 있습니다.\n\n현재 버전: {AppVersion}\nGitHub 최신 버전: {latest.Version}",
                 "MyPlayer 업데이트", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -1849,7 +1849,7 @@ internal sealed class MainForm : Form
         Updater.Asset? asset = Updater.AssetFor(latest);
         if (asset == null)
         {
-            MessageBox.Show(this, $"새 버전 {latest.Version}의 설치 파일이 릴리스에 없습니다.\n\n{latest.PageUrl}", "MyPlayer 업데이트",
+            ThemedMessageBox.Show(this, _settings.DarkTheme, $"새 버전 {latest.Version}의 설치 파일이 릴리스에 없습니다.\n\n{latest.PageUrl}", "MyPlayer 업데이트",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -1857,7 +1857,7 @@ internal sealed class MainForm : Form
         string how = Updater.IsPackaged
             ? "내려받은 MSIX 패키지를 앱 설치 관리자로 엽니다."
             : "설치하는 동안 MyPlayer가 종료되고, 끝나면 다시 실행됩니다.";
-        if (MessageBox.Show(this,
+        if (ThemedMessageBox.Show(this, _settings.DarkTheme,
                 $"새 버전이 있습니다.\n\n현재 버전: {AppVersion}\n새 버전: {latest.Version}\n\n" +
                 $"내려받아 설치할까요? ({asset.Size / 1048576.0:0.0} MB)\n{how}",
                 "MyPlayer 업데이트", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
@@ -1873,7 +1873,7 @@ internal sealed class MainForm : Form
         {
             DialogResult result = download.ShowDialog(this);
             if (result == DialogResult.Abort)
-                MessageBox.Show(this, "업데이트를 내려받지 못했습니다.\n\n" + download.ErrorMessage, "MyPlayer 업데이트",
+                ThemedMessageBox.Show(this, _settings.DarkTheme, "업데이트를 내려받지 못했습니다.\n\n" + download.ErrorMessage, "MyPlayer 업데이트",
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             if (result != DialogResult.OK || file == null) return;
         }
@@ -1885,7 +1885,7 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             // 관리자 권한 요청(UAC)을 거절한 경우도 여기로 온다.
-            MessageBox.Show(this, "업데이트를 설치하지 못했습니다.\n\n" + ex.Message, "MyPlayer 업데이트",
+            ThemedMessageBox.Show(this, _settings.DarkTheme, "업데이트를 설치하지 못했습니다.\n\n" + ex.Message, "MyPlayer 업데이트",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }

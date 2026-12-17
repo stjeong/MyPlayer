@@ -74,13 +74,17 @@ internal sealed class PlaylistPanel : Panel
         var playItem = new ToolStripMenuItem("재생", null, (_, _) => PlaySelected());
         var removeItem = new ToolStripMenuItem("목록에서 제거", null, (_, _) => RemoveSelected()) { ShortcutKeyDisplayString = "Del" };
         var deleteFileItem = new ToolStripMenuItem("파일도 제거", null, (_, _) => RequestDeleteFiles()) { ShortcutKeyDisplayString = "Ctrl+Del" };
+        var openFolderItem = new ToolStripMenuItem("Open Containing Folder", null, (_, _) =>
+        {
+            if (SelectedEntry is { } entry) FolderOpener.OpenContainingFolder(this, entry.Path);
+        });
         menu.Items.AddRange(new ToolStripItem[]
         {
-            playItem, removeItem, deleteFileItem, new ToolStripSeparator(),
+            playItem, removeItem, deleteFileItem, new ToolStripSeparator(), openFolderItem, new ToolStripSeparator(),
             new ToolStripMenuItem("모두 선택", null, (_, _) => SetAllChecked(true)),
             new ToolStripMenuItem("모두 해제", null, (_, _) => SetAllChecked(false)),
         });
-        menu.Opening += (_, _) => playItem.Enabled = removeItem.Enabled = deleteFileItem.Enabled = _list.SelectedItems.Count > 0;
+        menu.Opening += (_, _) => playItem.Enabled = removeItem.Enabled = deleteFileItem.Enabled = openFolderItem.Enabled = _list.SelectedItems.Count > 0;
         _list.ContextMenuStrip = menu;
 
         Controls.Add(_list);   // Fill은 먼저 추가(나중에 배치)
