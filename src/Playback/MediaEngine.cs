@@ -210,6 +210,39 @@ internal sealed unsafe class MediaEngine : IDisposable
         return null;
     }
 
+    #region 프레임 번호
+
+    // 번호는 1부터이고 평균 프레임 속도로 계산한다(화면 왼쪽 위 프레임 정보와 같은 번호).
+
+    /// <summary>마지막 프레임 번호.</summary>
+    public long FrameCount => Math.Max(1, _totalFrames);
+
+    /// <summary>지금 화면에 보이는 프레임 번호.</summary>
+    public long CurrentFrame
+    {
+        get
+        {
+            double shown = Volatile.Read(ref _lastShownPts);
+            return Math.Clamp(FrameNumberOf(double.IsNaN(shown) ? Position : shown), 1, FrameCount);
+        }
+    }
+
+    private long FrameNumberOf(double pts) => (long)Math.Round((pts - _videoStartTime) / _frameDuration) + 1;
+
+    /// <summary>
+    /// 프레임 number와 바로 앞 프레임 사이의 경계 시각. 실제 pts가 조금 어긋나도 프레임이 바뀌지 않도록 반 프레임 앞으로 잡는다.
+    /// 이 위치로 탐색하면 그 프레임이 보인다. 마지막 프레임 다음이면 동영상 끝.
+    /// </summary>
+    public double FrameBoundary(long number) =>
+        number > FrameCount ? Duration : Math.Clamp(_videoStartTime + (number - 1.5) * _frameDuration, 0, Duration);
+
+    /// <summary>시각 time 이후(포함)에 처음 나오는 프레임 번호.</summary>
+    public long FirstFrameFrom(double time) =>
+        time >= Duration ? FrameCount + 1
+        : Math.Clamp((long)Math.Ceiling((time - _videoStartTime) / _frameDuration - 0.01) + 1, 1, FrameCount + 1);
+
+    #endregion
+
     #region 제어
 
     public void Play()
@@ -831,7 +864,7 @@ internal sealed unsafe class MediaEngine : IDisposable
 
     private string BuildFrameInfo(AVFrame* frame, double pts)
     {
-        long number = (long)Math.Round((pts - _videoStartTime) / _frameDuration) + 1;
+        long number = FrameNumberOf(pts);
         string total = _totalFrames > 0 ? $" / {_totalFrames:N0}" : "";
         char type = (char)ffmpeg.av_get_picture_type_char(frame->pict_type);
         bool key = (frame->flags & ffmpeg.AV_FRAME_FLAG_KEY) != 0;

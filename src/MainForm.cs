@@ -209,11 +209,11 @@ internal sealed class MainForm : Form
         _cutButton.Click += (_, _) => SetCutMode(!_cutMode);
         cutTips.SetToolTip(_cutButton, "구간 삭제");
         _cutStartButton = new Button { Text = "[", AutoSize = true, MinimumSize = new Size(40, 0), Margin = new Padding(6, 2, 2, 4), Visible = false, TabStop = false };
-        _cutStartButton.Click += (_, _) => SetCutEdge(start: true);
-        cutTips.SetToolTip(_cutStartButton, "지금 위치를 삭제 구간의 시작으로 ([ 키)");
+        _cutStartButton.Click += (_, _) => AskCutFrame(start: true);
+        cutTips.SetToolTip(_cutStartButton, "삭제 구간의 시작을 프레임 번호로 입력 ([ 키: 지금 프레임으로)");
         _cutEndButton = new Button { Text = "]", AutoSize = true, MinimumSize = new Size(40, 0), Margin = new Padding(2, 2, 4, 4), Visible = false, TabStop = false };
-        _cutEndButton.Click += (_, _) => SetCutEdge(start: false);
-        cutTips.SetToolTip(_cutEndButton, "지금 위치를 삭제 구간의 끝으로 (] 키)");
+        _cutEndButton.Click += (_, _) => AskCutFrame(start: false);
+        cutTips.SetToolTip(_cutEndButton, "삭제 구간의 끝을 프레임 번호로 입력 (] 키: 지금 프레임으로)");
         _cutBar.Dock = DockStyle.Fill;
         _cutBar.Margin = new Padding(2, 2, 2, 4);
         _cutBar.Visible = false;
@@ -1312,7 +1312,7 @@ internal sealed class MainForm : Form
             {
                 // F/Enter: 동영상 전체 화면 켜기/끄기
                 case Keys.F or Keys.Enter when _engine.HasVideo && _layout == ViewLayout.Video: ToggleFullScreen(); return true;
-                // [ / ]: 구간 삭제를 켰을 때 지금 위치를 구간의 시작/끝으로
+                // [ / ]: 구간 삭제를 켰을 때 지금 보이는 프레임을 구간의 시작/끝으로
                 case Keys.OemOpenBrackets when CutVisible: SetCutEdge(start: true); return true;
                 case Keys.OemCloseBrackets when CutVisible: SetCutEdge(start: false); return true;
                 case Keys.Left: SeekRelative(-5); return true;
@@ -1448,17 +1448,50 @@ internal sealed class MainForm : Form
 
     private void UpdateCutLabel()
     {
-        _cutLabel.Text = $"{FormatCutTime(_cutBar.Start)} ~ {FormatCutTime(_cutBar.End)}";
-        _cutSaveButton.Enabled = _cutBar.End - _cutBar.Start > 0.01;
+        string text = $"{FormatCutTime(_cutBar.Start)} ~ {FormatCutTime(_cutBar.End)}";
+        bool any = false;
+        if (_engine != null)
+        {
+            (long first, long last) = CutFrames(_engine);
+            any = last >= first;
+            text += any ? $"\n프레임 {first} ~ {last}" : "\n프레임 없음";
+        }
+        _cutLabel.Text = text;
+        _cutSaveButton.Enabled = any;
     }
 
-    /// <summary>지금 재생 위치를 구간의 시작/끝으로. 반대쪽을 넘어가면 반대쪽도 같은 위치로 옮긴다.</summary>
+    /// <summary>지워질 첫 프레임과 마지막 프레임 번호(둘 다 지워진다). 지워질 프레임이 없으면 last가 first보다 작다.</summary>
+    private (long First, long Last) CutFrames(MediaEngine engine) =>
+        (engine.FirstFrameFrom(_cutBar.Start), engine.FirstFrameFrom(_cutBar.End) - 1);
+
+    /// <summary>지금 보이는 프레임을 구간의 첫/마지막 프레임으로.</summary>
     private void SetCutEdge(bool start)
     {
+        if (_engine != null && CutVisible) SetCutFrame(_engine, start, _engine.CurrentFrame);
+    }
+
+    /// <summary>frame을 지워질 첫/마지막 프레임으로 정한다. 반대쪽을 넘어가면 그 프레임 하나만 남는 구간이 된다.</summary>
+    private void SetCutFrame(MediaEngine engine, bool start, long frame)
+    {
+        double before = engine.FrameBoundary(frame), after = engine.FrameBoundary(frame + 1);
+        if (start) _cutBar.SetRange(engine.Duration, before, Math.Max(after, _cutBar.End));
+        else _cutBar.SetRange(engine.Duration, Math.Min(before, _cutBar.Start), after);
+    }
+
+    /// <summary>구간의 시작/끝을 프레임 번호로 입력받고, 확인하면 그 프레임으로 이동한다.</summary>
+    private void AskCutFrame(bool start)
+    {
         if (_engine == null || !CutVisible) return;
-        double pos = _engine.IsEnded ? _engine.Duration : _engine.Position;
-        if (start) _cutBar.SetRange(_engine.Duration, pos, Math.Max(pos, _cutBar.End));
-        else _cutBar.SetRange(_engine.Duration, Math.Min(pos, _cutBar.Start), pos);
+        MediaEngine engine = _engine;
+        engine.Pause(); // 창이 떠 있는 동안 "지금 화면"이 바뀌지 않게
+        UpdateButtons();
+        (long first, long last) = CutFrames(engine);
+        using var dlg = new FrameNumberForm(start ? "구간 시작" : "구간 끝",
+            start ? "지울 구간의 첫 프레임 번호" : "지울 구간의 마지막 프레임 번호",
+            Math.Clamp(start ? first : last, 1, engine.FrameCount), engine.CurrentFrame, engine.FrameCount, _settings.DarkTheme);
+        if (dlg.ShowDialog(this) != DialogResult.OK || _engine != engine) return;
+        SetCutFrame(engine, start, dlg.Frame);
+        PreviewCutEdge(engine.FrameBoundary(dlg.Frame), done: true);
     }
 
     /// <summary>손잡이를 끄는 동안 그 위치의 화면을 보여 준다(재생 중이면 일시정지).</summary>
