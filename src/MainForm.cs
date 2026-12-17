@@ -1486,10 +1486,24 @@ internal sealed class MainForm : Form
         engine.Pause(); // 창이 떠 있는 동안 "지금 화면"이 바뀌지 않게
         UpdateButtons();
         (long first, long last) = CutFrames(engine);
+        long shown = engine.CurrentFrame;
+        bool previewed = false;
         using var dlg = new FrameNumberForm(start ? "구간 시작" : "구간 끝",
             start ? "지울 구간의 첫 프레임 번호" : "지울 구간의 마지막 프레임 번호",
-            Math.Clamp(start ? first : last, 1, engine.FrameCount), engine.CurrentFrame, engine.FrameCount, _settings.DarkTheme);
-        if (dlg.ShowDialog(this) != DialogResult.OK || _engine != engine) return;
+            Math.Clamp(start ? first : last, 1, engine.FrameCount), shown, engine.FrameCount, _settings.DarkTheme);
+        dlg.PreviewRequested += frame =>
+        {
+            if (_engine != engine) return;
+            previewed = true;
+            PreviewCutEdge(engine.FrameBoundary(frame), done: true);
+        };
+        DialogResult result = dlg.ShowDialog(this);
+        if (_engine != engine) return;
+        if (result != DialogResult.OK)
+        {
+            if (previewed) PreviewCutEdge(engine.FrameBoundary(shown), done: true); // 취소하면 원래 화면으로
+            return;
+        }
         SetCutFrame(engine, start, dlg.Frame);
         PreviewCutEdge(engine.FrameBoundary(dlg.Frame), done: true);
     }
