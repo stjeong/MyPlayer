@@ -5,7 +5,7 @@ namespace MyPlayer;
 /// <summary>
 /// 오디오 재생 시 메인 영역 오른쪽에 보이는 재생 목록.
 /// 위쪽에 셔플/반복 선택, 아래에 체크 박스 목록(체크된 곡만 다음 곡 선정에 사용).
-/// 더블 클릭: 재생, Delete: 목록에서 제거, 오른쪽 클릭: 메뉴.
+/// 동영상 파일도 넣을 수 있고 재생하면 소리만 나온다. 더블 클릭: 재생, Delete: 목록에서 제거, 오른쪽 클릭: 메뉴.
 /// </summary>
 internal sealed class PlaylistPanel : Panel
 {

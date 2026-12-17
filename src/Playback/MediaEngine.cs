@@ -80,6 +80,9 @@ internal sealed unsafe class MediaEngine : IDisposable
     public int VideoHeight { get; }
     public bool HasVideo => _videoIndex >= 0;
     public bool HasAudio => _audioIndex >= 0;
+
+    /// <summary>영상은 무시하고 소리만 재생하도록 열었는지(재생 목록에서 재생). 이때 동영상 파일이라도 HasVideo는 false다.</summary>
+    public bool AudioOnly { get; }
     public bool IsPaused => _paused;
 
     /// <summary>상태바용 비디오 코덱 설명. 첫 프레임이 디코딩되면 실제 사용 여부로 갱신된다.</summary>
@@ -104,8 +107,10 @@ internal sealed unsafe class MediaEngine : IDisposable
         _stepped && !double.IsNaN(Volatile.Read(ref _lastShownPts)) ? Volatile.Read(ref _lastShownPts) : _clock.Time,
         0, Duration > 0 ? Duration : double.MaxValue);
 
-    public MediaEngine(string path, bool useHardwareAcceleration, VideoView view)
+    /// <param name="audioOnly">true면 동영상 파일이라도 영상은 디코딩하지 않고 소리만 재생한다.</param>
+    public MediaEngine(string path, bool useHardwareAcceleration, VideoView view, bool audioOnly = false)
     {
+        AudioOnly = audioOnly;
         _view = view;
         _path = path;
         _hwRequested = useHardwareAcceleration;
@@ -126,6 +131,8 @@ internal sealed unsafe class MediaEngine : IDisposable
             if (_videoIndex >= 0 && (_format->streams[_videoIndex]->disposition & ffmpeg.AV_DISPOSITION_ATTACHED_PIC) != 0)
                 _videoIndex = -1;
             _audioIndex = ffmpeg.av_find_best_stream(_format, AVMediaType.AVMEDIA_TYPE_AUDIO, -1, _videoIndex, null, 0);
+            // 소리는 영상과 짝이 되는 트랙을 고른 뒤에 영상을 뺀다. 영상 패킷은 디먹스 스레드가 버린다.
+            if (audioOnly) _videoIndex = -1;
             if (_videoIndex < 0 && _audioIndex < 0)
                 throw new InvalidOperationException("재생할 수 있는 비디오/오디오 스트림이 없습니다.");
 

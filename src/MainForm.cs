@@ -399,14 +399,15 @@ internal sealed class MainForm : Form
     }
 
     /// <param name="keepLayout">true면 지금 레이아웃을 유지(음악 자동 다음 곡, 설정 변경 후 다시 열기)</param>
-    private bool OpenFile(string path, double startPosition = 0, bool startPaused = false, bool showErrors = true, bool keepLayout = false)
+    /// <param name="audioOnly">true면 동영상 파일이라도 소리만 재생(재생 목록에서 재생할 때)</param>
+    private bool OpenFile(string path, double startPosition = 0, bool startPaused = false, bool showErrors = true, bool keepLayout = false, bool audioOnly = false)
     {
         if (RecentImages.IsImageFile(path)) return OpenImage(path, showErrors);
         CloseMedia();
         Cursor = Cursors.WaitCursor;
         try
         {
-            _engine = new MediaEngine(path, _settings.HardwareAcceleration, _video);
+            _engine = new MediaEngine(path, _settings.HardwareAcceleration, _video, audioOnly);
             _engine.Volume = EffectiveVolume;
         }
         catch (Exception ex)
@@ -437,7 +438,7 @@ internal sealed class MainForm : Form
         _infoLabel.Text = engine.HasVideo ? $"{engine.VideoWidth}×{engine.VideoHeight} · Direct3D 11" : "오디오";
         if (!engine.HasVideo)
         {
-            // 오디오 전용(mp3 등): 표지와 제목/아티스트를 보여 준다.
+            // 오디오(mp3 등, 또는 소리만 재생하는 동영상): 표지와 제목/아티스트를 보여 준다.
             string title = engine.Title ?? Path.GetFileNameWithoutExtension(path);
             string subtitle = string.Join(" · ", new[] { engine.Artist, engine.Album }
                 .Where(s => s != null).Distinct(StringComparer.OrdinalIgnoreCase));
@@ -455,12 +456,13 @@ internal sealed class MainForm : Form
     }
 
     /// <summary>목록에 넣을 폴더 안 파일의 확장자(낱개 파일은 확장자와 관계없이 열어 보고 판단).</summary>
-    private static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma" };
+    private static readonly HashSet<string> PlaylistExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma",
+          ".mp4", ".m4v", ".mov", ".mkv", ".avi", ".webm", ".wmv", ".ts" };
 
     /// <summary>
     /// 재생 목록 영역에 끌어다 놓은 파일/폴더를 재생하지 않고 목록 끝에 추가한다.
-    /// 오디오 전용 파일만 넣고(동영상은 건너뜀), 태그 읽기는 작업 스레드에서 한다.
+    /// 소리가 있는 파일만 넣고(동영상 포함, 재생하면 소리만 나옴), 태그 읽기는 작업 스레드에서 한다.
     /// </summary>
     private async void AddFilesToPlaylist(string[] paths)
     {
@@ -475,7 +477,7 @@ internal sealed class MainForm : Form
                     try
                     {
                         files.AddRange(Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories)
-                            .Where(f => AudioExtensions.Contains(Path.GetExtension(f)))
+                            .Where(f => PlaylistExtensions.Contains(Path.GetExtension(f)))
                             .OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase));
                     }
                     catch
@@ -495,7 +497,7 @@ internal sealed class MainForm : Form
         int added = 0, updated = 0, skipped = 0;
         foreach ((string path, MediaProbe.Result? info) in probed)
         {
-            if (info is not { AudioOnly: true })
+            if (info == null)
             {
                 skipped++;
                 continue;
@@ -508,7 +510,7 @@ internal sealed class MainForm : Form
 
         string message = $"재생 목록에 {added}곡 추가";
         if (updated > 0) message += $", {updated}곡은 이미 있음";
-        if (skipped > 0) message += $", {skipped}개는 오디오 파일이 아니어서 제외";
+        if (skipped > 0) message += $", {skipped}개는 소리가 없거나 열 수 없어 제외";
         _codecLabel.Text = message;
     }
 
@@ -519,7 +521,7 @@ internal sealed class MainForm : Form
             MessageBox.Show(this, $"파일이 없습니다.\n\n{entry.Path}", "MyPlayer", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        OpenFile(entry.Path);
+        OpenFile(entry.Path, audioOnly: true);
     }
 
     /// <summary>
@@ -535,7 +537,7 @@ internal sealed class MainForm : Form
         {
             PlaylistEntry? next = _playlist.PickNext(current, _settings.Shuffle, _settings.Repeat, _random, skip);
             if (next == null) return false;
-            if (File.Exists(next.Path) && OpenFile(next.Path, showErrors: false, keepLayout: true)) return true;
+            if (File.Exists(next.Path) && OpenFile(next.Path, showErrors: false, keepLayout: true, audioOnly: true)) return true;
             skip.Add(next.Path);
         }
         return false;
@@ -1476,7 +1478,7 @@ internal sealed class MainForm : Form
         {
             double pos = _engine.Position;
             bool paused = _engine.IsPaused;
-            OpenFile(_currentPath, pos, paused, keepLayout: true);
+            OpenFile(_currentPath, pos, paused, keepLayout: true, audioOnly: _engine.AudioOnly);
         }
     }
 

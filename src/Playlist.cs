@@ -19,7 +19,7 @@ internal sealed class PlaylistEntry
 }
 
 /// <summary>
-/// 오디오 전용 파일의 재생 목록. %APPDATA%\MyPlayer\playlist.json 에 저장된다.
+/// 오디오 재생 목록. 동영상 파일도 넣을 수 있고, 목록에서 재생하면 소리만 나온다. %APPDATA%\MyPlayer\playlist.json 에 저장된다.
 /// 다음 곡은 체크된 항목 중에서 순서대로(또는 셔플로) 고르고, 반복이면 끝에서 처음으로 돌아간다.
 /// </summary>
 internal sealed class Playlist
