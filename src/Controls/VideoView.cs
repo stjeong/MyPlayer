@@ -281,7 +281,90 @@ internal sealed class VideoView : Control
             _renderer = renderer;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque, true);
             SetStyle(ControlStyles.OptimizedDoubleBuffer, false);
+            _idleTimer.Tick += (_, _) => HideCursorIfIdle();
         }
+
+        #region 마우스 커서 숨기기
+
+        /// <summary>영상 위에서 마우스가 이만큼 움직이지 않으면 커서를 숨긴다.</summary>
+        private const int CursorIdleMs = 7000;
+
+        private readonly System.Windows.Forms.Timer _idleTimer = new() { Interval = 500 };
+        private long _lastMoveTicks;
+        private Point _lastMovePos = new(int.MinValue, int.MinValue);
+        private bool _cursorHidden;
+        private static Cursor? _blankCursor;
+
+        /// <summary>
+        /// 모든 픽셀이 투명한 커서. Cursor.Hide()는 스레드 전체의 표시 카운터를 바꿔 메뉴 등 다른 창에도 영향을 주므로,
+        /// 이 창 위에서만 보이지 않도록 투명 커서를 쓴다.
+        /// </summary>
+        private static Cursor BlankCursor
+        {
+            get
+            {
+                if (_blankCursor != null) return _blankCursor;
+                int w = GetSystemMetrics(SM_CXCURSOR), h = GetSystemMetrics(SM_CYCURSOR);
+                int bytes = (w + 15) / 16 * 2 * h;
+                byte[] and = Enumerable.Repeat((byte)0xFF, bytes).ToArray(), xor = new byte[bytes];
+                IntPtr handle = CreateCursor(IntPtr.Zero, 0, 0, w, h, and, xor);
+                return _blankCursor = handle != IntPtr.Zero ? new Cursor(handle) : Cursors.Default;
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            // 커서 모양이 바뀌거나 창이 움직일 때도 WM_MOUSEMOVE가 오므로, 위치가 실제로 바뀌었을 때만 움직임으로 본다.
+            Point pos = Cursor.Position;
+            if (pos == _lastMovePos) return;
+            _lastMovePos = pos;
+            _lastMoveTicks = Environment.TickCount64;
+            ShowCursor();
+            _idleTimer.Start();
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Visible)
+            {
+                _lastMoveTicks = Environment.TickCount64;
+                _idleTimer.Start();
+            }
+            else
+            {
+                _idleTimer.Stop();
+                ShowCursor();
+            }
+        }
+
+        private void HideCursorIfIdle()
+        {
+            if (_cursorHidden || Environment.TickCount64 - _lastMoveTicks < CursorIdleMs) return;
+            _idleTimer.Stop(); // 다시 움직이면 OnMouseMove에서 시작
+            // 커서가 영상 위에 있을 때만(다른 곳에 있으면 그대로 두고, 영상 위로 들어오면 움직임으로 다시 센다)
+            if (!Visible || !RectangleToScreen(ClientRectangle).Contains(Cursor.Position)) return;
+            _cursorHidden = true;
+            Cursor = BlankCursor;
+        }
+
+        private void ShowCursor()
+        {
+            if (!_cursorHidden) return;
+            _cursorHidden = false;
+            Cursor = Cursors.Default;
+        }
+
+        private const int SM_CXCURSOR = 13, SM_CYCURSOR = 14;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int index);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr CreateCursor(IntPtr instance, int hotX, int hotY, int width, int height, byte[] andPlane, byte[] xorPlane);
+
+        #endregion
 
         private bool _activating; // WM_MOUSEACTIVATE 때 창이 비활성이었음(이번 버튼 누름이 창을 활성화함)
 
@@ -327,6 +410,12 @@ internal sealed class VideoView : Control
             base.OnDpiChangedAfterParent(e);
             _renderer.SetDpi(DeviceDpi);
             _renderer.Render(); // 일시정지 중에도 오버레이 글자 크기를 새 DPI로
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _idleTimer.Dispose();
+            base.Dispose(disposing);
         }
 
         protected override void OnHandleDestroyed(EventArgs e)
