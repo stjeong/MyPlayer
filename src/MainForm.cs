@@ -9,7 +9,7 @@ internal sealed class MainForm : Form
     private readonly AppSettings _settings = PlayerContext.Settings;
 
     private readonly MenuStrip _menu = new();
-    private readonly ToolStripMenuItem _darkThemeItem;
+    private readonly Dictionary<ThemeMode, ToolStripMenuItem> _themeItems = new();
     private readonly VideoView _video = new();
     private readonly TableLayoutPanel _controlBar;
     private readonly Button _playButton;
@@ -108,10 +108,15 @@ internal sealed class MainForm : Form
         RebuildRecentFilesMenu();
 
         var viewMenu = new ToolStripMenuItem("보기(&V)");
-        _darkThemeItem = new ToolStripMenuItem("다크 테마(&D)", null, (_, _) => ToggleDarkTheme())
+        var themeMenu = new ToolStripMenuItem("테마(&T)");
+        foreach ((ThemeMode mode, string text) in new[] { (ThemeMode.Light, "Light(&L)"), (ThemeMode.Dark, "Dark(&D)"), (ThemeMode.Default, "기본(&B)") })
         {
-            Checked = _settings.DarkTheme,
-        };
+            var item = new ToolStripMenuItem(text, null, (_, _) => SetThemeMode(mode)) { Tag = "radio" };
+            if (mode == ThemeMode.Default) item.ToolTipText = "DeskInfo의 다크 테마 설정을 따릅니다";
+            _themeItems[mode] = item;
+            themeMenu.DropDownItems.Add(item);
+        }
+        UpdateThemeItems();
         var settingsItem = new ToolStripMenuItem("설정(&S)...", null, (_, _) => ShowSettings());
         var layoutMenu = new ToolStripMenuItem("레이아웃(&L)") { ShortcutKeyDisplayString = "Ctrl+Shift+L" };
         foreach ((ViewLayout layout, string text) in new[] { (ViewLayout.Video, "비디오(&V)"), (ViewLayout.Audio, "오디오(&A)"), (ViewLayout.Image, "이미지(&I)") })
@@ -121,7 +126,7 @@ internal sealed class MainForm : Form
             _layoutItems[layout] = item;
             layoutMenu.DropDownItems.Add(item);
         }
-        viewMenu.DropDownItems.AddRange(new ToolStripItem[] { layoutMenu, new ToolStripSeparator(), _darkThemeItem, new ToolStripSeparator(), settingsItem });
+        viewMenu.DropDownItems.AddRange(new ToolStripItem[] { layoutMenu, new ToolStripSeparator(), themeMenu, new ToolStripSeparator(), settingsItem });
 
         var helpMenu = new ToolStripMenuItem("도움말(&H)");
         var updateItem = new ToolStripMenuItem("최신 버전 업데이트(&U)...", null, async (_, _) => await UpdateToLatestAsync());
@@ -319,7 +324,15 @@ internal sealed class MainForm : Form
     {
         base.OnHandleCreated(e);
         Theme.ApplyTitleBar(this, _settings.DarkTheme);
+        // 처음 만든 창에서 한 번, DeskInfo에 지금 테마를 묻는다(답은 WndProc의 WM_USER_SET_CURRENT_THEME).
+        if (!_themeRequested)
+        {
+            _themeRequested = true;
+            DeskInfoTheme.Request(Handle);
+        }
     }
+
+    private static bool _themeRequested;
 
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
@@ -1476,6 +1489,11 @@ internal sealed class MainForm : Form
     protected override void WndProc(ref Message m)
     {
         if (_taskbarButtons.HandleMessage(ref m)) return;
+        if (DeskInfoTheme.TryReadTheme(m, out bool deskInfoDark))
+        {
+            OnDeskInfoTheme(deskInfoDark);
+            return;
+        }
 
         const int WM_SYSCOMMAND = 0x0112, SC_MAXIMIZE = 0xF030, SC_KEYMENU = 0xF100;
         // Alt+위/아래로 볼륨을 바꾼 뒤 Alt를 떼면 Windows는 Alt만 누른 것으로 보고 메뉴를 활성화하므로 막는다.
@@ -1891,19 +1909,39 @@ internal sealed class MainForm : Form
 
     #region 메뉴 동작
 
-    private void ToggleDarkTheme()
+    /// <summary>보기 > 테마에서 고른 것. 기본이면 DeskInfo에 다시 물어 답이 오면 그 테마로 바꾼다(그때까지는 지금 테마 유지).</summary>
+    private void SetThemeMode(ThemeMode mode)
     {
-        _settings.DarkTheme = !_settings.DarkTheme;
+        _settings.ThemeMode = mode;
+        if (mode == ThemeMode.Default) DeskInfoTheme.Request(Handle);
+        SetDarkTheme(mode == ThemeMode.Default ? _settings.DarkTheme : mode == ThemeMode.Dark);
+    }
+
+    /// <summary>DeskInfo가 알려 준 테마. 테마가 기본일 때만 따른다.</summary>
+    private void OnDeskInfoTheme(bool dark)
+    {
+        if (_settings.ThemeMode == ThemeMode.Default && dark != _settings.DarkTheme) SetDarkTheme(dark);
+    }
+
+    private void SetDarkTheme(bool dark)
+    {
+        _settings.DarkTheme = dark;
         _settings.Save();
         // 설정을 함께 쓰므로 열려 있는 모든 창에 적용한다.
         foreach (MainForm window in PlayerContext.Current?.Windows ?? new[] { this })
             window.ApplyTheme();
     }
 
+    private void UpdateThemeItems()
+    {
+        foreach ((ThemeMode mode, ToolStripMenuItem item) in _themeItems)
+            item.Checked = mode == _settings.ThemeMode;
+    }
+
     /// <summary>공유 설정의 테마를 이 창에 적용한다.</summary>
     public void ApplyTheme()
     {
-        _darkThemeItem.Checked = _settings.DarkTheme;
+        UpdateThemeItems();
         Theme.Apply(this, _settings.DarkTheme);
         Invalidate(true);
     }

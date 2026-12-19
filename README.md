@@ -78,7 +78,7 @@ FFmpeg 기반의 Windows용 미디어 플레이어입니다. 동영상, 오디�
   - 마지막 창을 닫으면 프로그램이 종료됩니다.
 - 파일을 창에 끌어다 놓아 열 수 있습니다.
 - Windows **시작** 메뉴에 DeskInfo가 등록돼 있으면(바로 가기 `DeskInfo.lnk`), 그 바로 가기가 가리키는 DeskInfo.exe로 실행할 때 `DeskInfo.exe --add-program MyPlayer [프로세스 ID]`를, 끝날 때 `DeskInfo.exe --del-program [프로세스 ID]`를 실행합니다.
-- **다크 테마**(**보기 > 다크 테마**)를 켜면 열린 모든 창에 적용됩니다.
+- **테마**(**보기 > 테마**): **Light**, **Dark**, **기본** 중에서 고르고, 열린 모든 창에 적용됩니다. **기본**이면 DeskInfo의 "다크 테마" 설정을 따릅니다. 시작할 때 DeskInfo에 지금 테마를 묻고(`WM_USER_GET_CURRENT_THEME`), DeskInfo가 알려 주는 테마(`WM_USER_SET_CURRENT_THEME`)로 바꿉니다. DeskInfo가 실행 중이 아니면 마지막 테마를 유지합니다.
 - **윈도우 시작 시 자동 실행**은 **보기 > 설정**에서 켜고 끕니다.
 - 창 제목 표시줄에 프로그램 버전이 표시됩니다. 예: `MyPlayer 1.0.41`
 
@@ -133,7 +133,7 @@ MyPlayer는 실행할 때마다 탐색기 우클릭 메뉴의 **연결 프로그
 
 | 파일 | 내용 |
 |---|---|
-| `settings.json` | 볼륨, 음소거, 셔플, 반복, 다크 테마, 하드웨어 가속 |
+| `settings.json` | 볼륨, 음소거, 셔플, 반복, 테마, 하드웨어 가속 |
 | `playlist.json` | 오디오 재생 목록 (체크 상태와 곡별 볼륨 포함) |
 | `images.json` | 최근 이미지 목록 |
 

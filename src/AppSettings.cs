@@ -8,7 +8,11 @@ internal sealed class AppSettings
     /// <summary>동영상 재생 시 하드웨어 가속 디코더 사용 여부(기본값: 사용).</summary>
     public bool HardwareAcceleration { get; set; } = true;
 
+    /// <summary>지금 적용 중인 테마(다크면 true). <see cref="ThemeMode"/>가 기본이면 DeskInfo에서 받은 마지막 값이다.</summary>
     public bool DarkTheme { get; set; }
+
+    /// <summary>보기 > 테마: Light, Dark, 또는 기본(DeskInfo의 테마를 따름).</summary>
+    public ThemeMode ThemeMode { get; set; } = ThemeMode.Default;
 
     /// <summary>볼륨 0~100(기본값 100).</summary>
     public int Volume { get; set; } = 100;
