@@ -1491,6 +1491,7 @@ internal sealed class MainForm : Form
         if (_taskbarButtons.HandleMessage(ref m)) return;
         if (DeskInfoTheme.TryReadTheme(m, out bool deskInfoDark))
         {
+            DeskInfoRegistration.OnDeskInfoWindow(m.LParam); // lParam = DeskInfo 창 핸들(테마 모드와 관계없이)
             OnDeskInfoTheme(deskInfoDark);
             return;
         }

@@ -51,7 +51,7 @@ internal static class Program
 
         var context = new PlayerContext(file);
         SingleInstance.StartServer(path => context.HandleExternalRequest(path));
-        DeskInfoRegistration.Add();
+        // DeskInfo 등록은 DeskInfo가 WM_USER_SET_CURRENT_THEME으로 창 핸들을 알려 줄 때(MainForm.WndProc) 한다.
         try
         {
             Application.Run(context);
