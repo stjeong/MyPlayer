@@ -51,6 +51,14 @@ internal static class Program
 
         var context = new PlayerContext(file);
         SingleInstance.StartServer(path => context.HandleExternalRequest(path));
-        Application.Run(context);
+        DeskInfoRegistration.Add();
+        try
+        {
+            Application.Run(context);
+        }
+        finally
+        {
+            DeskInfoRegistration.Remove();
+        }
     }
 }
